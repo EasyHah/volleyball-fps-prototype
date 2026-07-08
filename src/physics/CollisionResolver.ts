@@ -12,16 +12,12 @@ import {
 
 const MIN_PENETRATION_CORRECTION = 0.02;
 
-const createNullContactPoint = (): Vector3 => null as unknown as Vector3;
-
-const createNullIncidenceAngle = (): number => null as unknown as number;
-
 const createMissResult = (velocity: Vector3): CollisionResult => ({
   hit: false,
-  contactPoint: createNullContactPoint(),
+  contactPoint: null,
   outgoingVelocity: velocity.clone(),
   penetrationCorrection: new Vector3(0, 0, 0),
-  incidenceAngleDeg: createNullIncidenceAngle()
+  incidenceAngleDeg: null
 });
 
 export function resolveBallSurfaceCollision(input: CollisionInput): CollisionResult {

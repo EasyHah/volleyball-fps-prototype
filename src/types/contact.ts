@@ -28,19 +28,19 @@ export interface CollisionInput {
 
 export interface CollisionResult {
   hit: boolean;
-  contactPoint: Vector3;
+  contactPoint: Vector3 | null;
   outgoingVelocity: Vector3;
   penetrationCorrection: Vector3;
-  incidenceAngleDeg: number;
+  incidenceAngleDeg: number | null;
 }
 
 export interface DebugState {
-  platformReady: boolean;
+  isPlatformReady: boolean;
   lastHit: boolean;
   ballSpeed: number;
-  incidenceAngleDeg: number;
+  incidenceAngleDeg: number | null;
   outgoingSpeed: number;
-  contactPoint: Vector3;
+  contactPoint: Vector3 | null;
 }
 
 export interface TunableParams extends CollisionParams {
