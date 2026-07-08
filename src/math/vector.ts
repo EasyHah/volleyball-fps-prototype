@@ -3,8 +3,16 @@ import { Vector3 } from 'three';
 const EPSILON = 1e-6;
 const RAD_TO_DEG = 180 / Math.PI;
 
-export const WORLD_UP = new Vector3(0, 1, 0);
-export const PLAYER_FORWARD = new Vector3(0, 0, -1);
+export const WORLD_UP_VALUES = [0, 1, 0] as const;
+export const PLAYER_FORWARD_VALUES = [0, 0, -1] as const;
+
+export function createWorldUp(): Vector3 {
+  return new Vector3(...WORLD_UP_VALUES);
+}
+
+export function createPlayerForward(): Vector3 {
+  return new Vector3(...PLAYER_FORWARD_VALUES);
+}
 
 export const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -15,14 +23,14 @@ export const safeNormalize = (vector: Vector3, fallback: Vector3): Vector3 => {
 };
 
 export const reflectVector = (incoming: Vector3, normal: Vector3): Vector3 => {
-  const normalizedNormal = safeNormalize(normal, WORLD_UP);
+  const normalizedNormal = safeNormalize(normal, createWorldUp());
 
   return incoming.clone().sub(normalizedNormal.multiplyScalar(2 * incoming.dot(normalizedNormal)));
 };
 
 export const angleBetweenDeg = (a: Vector3, b: Vector3): number => {
-  const normalizedA = safeNormalize(a, WORLD_UP);
-  const normalizedB = safeNormalize(b, WORLD_UP);
+  const normalizedA = safeNormalize(a, createWorldUp());
+  const normalizedB = safeNormalize(b, createWorldUp());
   const cosine = Math.min(1, Math.max(-1, normalizedA.dot(normalizedB)));
 
   return Math.acos(cosine) * RAD_TO_DEG;
