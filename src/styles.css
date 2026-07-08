@@ -1,0 +1,156 @@
+:root {
+  color: #f8fafc;
+  background: #0e1726;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  min-width: 320px;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.loading-screen {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background:
+    linear-gradient(180deg, rgba(17, 32, 52, 0.72), rgba(7, 12, 20, 0.94)),
+    #0e1726;
+}
+
+.loading-screen h1 {
+  margin: 0;
+  font-size: clamp(2rem, 7vw, 5.5rem);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.loading-screen p {
+  margin: 0;
+  color: #b8c6d9;
+  font-size: 1rem;
+}
+
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0e1726;
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  outline: none;
+}
+
+.hud {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  width: min(320px, calc(100vw - 32px));
+  padding: 14px 16px;
+  color: #f8fafc;
+  background: rgba(7, 12, 20, 0.72);
+  border: 1px solid rgba(184, 198, 217, 0.22);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(12px);
+}
+
+.hud h2,
+.hud p {
+  margin: 0;
+}
+
+.hud h2 {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.hud p {
+  margin-top: 8px;
+  color: #d9e3ef;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 8;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.reticle::before,
+.reticle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  content: "";
+  background: rgba(248, 250, 252, 0.88);
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+}
+
+.reticle::before {
+  width: 18px;
+  height: 2px;
+}
+
+.reticle::after {
+  width: 2px;
+  height: 18px;
+}
+
+.pointer-hint {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 10px 12px;
+  color: #d9e3ef;
+  background: rgba(7, 12, 20, 0.68);
+  border: 1px solid rgba(184, 198, 217, 0.2);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  backdrop-filter: blur(10px);
+}
