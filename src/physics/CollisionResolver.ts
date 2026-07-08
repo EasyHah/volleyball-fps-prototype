@@ -36,6 +36,12 @@ export function resolveBallSurfaceCollision(input: CollisionInput): CollisionRes
   }
 
   const normal = safeNormalize(surface.normal, createWorldUp());
+  const normalVelocity = velocity.dot(normal);
+
+  if (normalVelocity >= 0) {
+    return createMissResult(velocity);
+  }
+
   const startDistance = previousPosition.clone().sub(surface.origin).dot(normal);
   const endDistance = nextPosition.clone().sub(surface.origin).dot(normal);
   const crossingDistance = Math.max(radius, 0);
@@ -43,7 +49,11 @@ export function resolveBallSurfaceCollision(input: CollisionInput): CollisionRes
   const adjustedEndDistance = endDistance - crossingDistance;
   const distanceDelta = adjustedEndDistance - adjustedStartDistance;
 
-  if (Math.abs(distanceDelta) < Number.EPSILON || adjustedStartDistance * adjustedEndDistance > 0) {
+  if (
+    Math.abs(distanceDelta) < Number.EPSILON
+    || adjustedStartDistance < 0
+    || adjustedEndDistance > 0
+  ) {
     return createMissResult(velocity);
   }
 
@@ -79,6 +89,6 @@ export function resolveBallSurfaceCollision(input: CollisionInput): CollisionRes
     contactPoint,
     outgoingVelocity,
     penetrationCorrection: normal.clone().multiplyScalar(Math.max(radius, MIN_PENETRATION_CORRECTION)),
-    incidenceAngleDeg: angleBetweenDeg(velocity, normal)
+    incidenceAngleDeg: angleBetweenDeg(velocity.clone().negate(), normal)
   };
 }

@@ -43,7 +43,39 @@ describe('resolveBallSurfaceCollision', () => {
     expect(result.outgoingVelocity.y).toBeCloseTo(0);
     expect(result.outgoingVelocity.z).toBeCloseTo(4);
     expect(result.penetrationCorrection.equals(new Vector3(0, 0, 0.1))).toBe(true);
-    expect(result.incidenceAngleDeg).toBeCloseTo(180);
+    expect(result.incidenceAngleDeg).toBeCloseTo(0);
+  });
+
+  it('misses when the ball crosses from the back side of the plane', () => {
+    const input = createInput({
+      previousPosition: new Vector3(0, 0, -1),
+      nextPosition: new Vector3(0, 0, 1),
+      velocity: new Vector3(0, 0, 4)
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(false);
+    expect(result.contactPoint).toBeNull();
+    expect(result.outgoingVelocity.equals(input.velocity)).toBe(true);
+    expect(result.outgoingVelocity).not.toBe(input.velocity);
+    expect(result.penetrationCorrection.equals(new Vector3(0, 0, 0))).toBe(true);
+    expect(result.incidenceAngleDeg).toBeNull();
+  });
+
+  it('misses when the ball is on the normal side and moving away from the plane', () => {
+    const input = createInput({
+      previousPosition: new Vector3(0, 0, 0.2),
+      nextPosition: new Vector3(0, 0, 0.6),
+      velocity: new Vector3(0, 0, 4)
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(false);
+    expect(result.contactPoint).toBeNull();
+    expect(result.outgoingVelocity.equals(input.velocity)).toBe(true);
+    expect(result.outgoingVelocity).not.toBe(input.velocity);
+    expect(result.penetrationCorrection.equals(new Vector3(0, 0, 0))).toBe(true);
+    expect(result.incidenceAngleDeg).toBeNull();
   });
 
   it('misses when the crossing point is outside the rectangle', () => {
