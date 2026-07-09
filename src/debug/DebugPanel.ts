@@ -1,0 +1,94 @@
+import GUI, { type Controller } from 'lil-gui';
+
+import type { DebugState, TunableParams } from '../types/contact';
+
+export const DEFAULT_PARAMS: TunableParams = {
+  gravity: -9.8,
+  linearDamping: 0.995,
+  bounceStrength: 0.85,
+  assistCorrection: 0.35,
+  liftBias: 1.6,
+  surfacePitch: 18,
+  surfaceWidth: 1.35,
+  surfaceHeight: 0.52,
+  serveSpeed: 8.5
+};
+
+export const formatDebugNumber = (value: number, digits = 2): string => value.toFixed(digits);
+
+export const formatDebugPoint = (point: DebugState['contactPoint']): string => {
+  if (!point) {
+    return '-';
+  }
+
+  return [
+    formatDebugNumber(point.x),
+    formatDebugNumber(point.y),
+    formatDebugNumber(point.z)
+  ].join(', ');
+};
+
+export class DebugPanel {
+  readonly params: TunableParams = { ...DEFAULT_PARAMS };
+  readonly hud: HTMLElement;
+
+  private readonly gui: GUI;
+  private readonly controllers: Controller[] = [];
+
+  constructor(parent: HTMLElement) {
+    this.hud = document.createElement('section');
+    this.hud.className = 'hud';
+    parent.append(this.hud);
+
+    this.gui = new GUI({
+      title: 'Tuning',
+      width: 300
+    });
+
+    this.controllers.push(
+      this.gui.add(this.params, 'bounceStrength', 0.1, 1.5, 0.01).name('Bounce'),
+      this.gui.add(this.params, 'assistCorrection', 0, 1, 0.01).name('Assist'),
+      this.gui.add(this.params, 'liftBias', 0, 4, 0.05).name('Lift'),
+      this.gui.add(this.params, 'surfacePitch', -30, 45, 1).name('Plane pitch'),
+      this.gui.add(this.params, 'surfaceWidth', 0.5, 2.2, 0.01).name('Plane width'),
+      this.gui.add(this.params, 'surfaceHeight', 0.25, 1.1, 0.01).name('Plane height'),
+      this.gui.add(this.params, 'serveSpeed', 4, 14, 0.1).name('Serve speed'),
+      this.gui.add({ reset: () => this.reset() }, 'reset').name('Reset')
+    );
+
+    this.update({
+      isPlatformReady: false,
+      lastHit: false,
+      ballSpeed: 0,
+      incidenceAngleDeg: null,
+      outgoingSpeed: 0,
+      contactPoint: null
+    });
+  }
+
+  update(state: DebugState): void {
+    const incidence = state.incidenceAngleDeg === null
+      ? '-'
+      : `${formatDebugNumber(state.incidenceAngleDeg, 1)} deg`;
+
+    this.hud.innerHTML = `
+      <h2>Volleyball Debug</h2>
+      <p>Platform: ${state.isPlatformReady ? 'ready' : 'idle'}</p>
+      <p>Last hit: ${state.lastHit ? 'yes' : 'no'}</p>
+      <p>Ball speed: ${formatDebugNumber(state.ballSpeed)} m/s</p>
+      <p>Incidence: ${incidence}</p>
+      <p>Return speed: ${formatDebugNumber(state.outgoingSpeed)} m/s</p>
+      <p>Contact: ${formatDebugPoint(state.contactPoint)}</p>
+    `;
+  }
+
+  dispose(): void {
+    this.hud.remove();
+    this.gui.destroy();
+  }
+
+  private reset(): void {
+    Object.assign(this.params, DEFAULT_PARAMS);
+    this.controllers.forEach((controller) => controller.updateDisplay());
+  }
+}
