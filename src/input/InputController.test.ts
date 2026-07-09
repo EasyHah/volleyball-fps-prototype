@@ -8,7 +8,7 @@ interface FakeDocument extends EventTarget {
 }
 
 interface FakeElement extends EventTarget {
-  requestPointerLock: () => void;
+  requestPointerLock: () => Promise<void> | void;
 }
 
 const createInputTargets = (): { document: FakeDocument; element: FakeElement } => {
@@ -127,6 +127,26 @@ describe('InputController', () => {
     controller.applyLook(camera, { x: 0, y: 20_000 });
 
     expect(camera.rotation.x).toBe(-1.1);
+
+    controller.dispose();
+  });
+
+  test('ignores pointer lock request failures from unsupported browser contexts', async () => {
+    const targets = createInputTargets();
+    let requested = false;
+    targets.element.requestPointerLock = () => {
+      requested = true;
+      return Promise.reject(new Error('pointer lock unavailable'));
+    };
+    const controller = new InputController(
+      targets.element as unknown as HTMLElement,
+      targets.document as unknown as Document
+    );
+
+    expect(() => targets.element.dispatchEvent(new Event('click'))).not.toThrow();
+    await Promise.resolve();
+
+    expect(requested).toBe(true);
 
     controller.dispose();
   });

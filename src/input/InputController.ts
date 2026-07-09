@@ -80,7 +80,9 @@ export class InputController {
 
   private readonly handleClick = (): void => {
     if (this.ownerDocument.pointerLockElement !== this.element) {
-      this.element.requestPointerLock();
+      void this.element.requestPointerLock()?.catch(() => {
+        this.pointerLocked = false;
+      });
     }
   };
 
