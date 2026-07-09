@@ -5,6 +5,7 @@ import {
   DirectionalLight,
   GridHelper,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   PlaneGeometry,
@@ -41,6 +42,7 @@ export class SceneApp {
   private readonly arms = new ArmContactSurface();
   private readonly ball = new BallPhysics();
   private readonly ballMesh: Mesh<SphereGeometry, MeshStandardMaterial>;
+  private readonly ballRingMesh: Mesh<SphereGeometry, MeshBasicMaterial>;
   private readonly debugPanel: DebugPanel;
   private animationFrameId = 0;
   private lastHitState: Pick<DebugState, 'lastHit' | 'incidenceAngleDeg' | 'outgoingSpeed' | 'contactPoint'> = {
@@ -77,6 +79,7 @@ export class SceneApp {
     this.input = new InputController(this.canvas);
     this.debugPanel = new DebugPanel(this.shell);
     this.ballMesh = this.createBallMesh();
+    this.ballRingMesh = this.createBallRingMesh();
 
     this.setupScene();
     this.handleResize();
@@ -97,6 +100,8 @@ export class SceneApp {
     this.renderer.dispose();
     this.ballMesh.geometry.dispose();
     this.ballMesh.material.dispose();
+    this.ballRingMesh.geometry.dispose();
+    this.ballRingMesh.material.dispose();
     this.parent.replaceChildren();
   }
 
@@ -125,7 +130,7 @@ export class SceneApp {
     grid.position.set(0, 0.012, -4);
 
     this.camera.add(this.arms.group);
-    this.scene.add(this.camera, ambientLight, sunLight, floor, grid, this.ballMesh);
+    this.scene.add(this.camera, ambientLight, sunLight, floor, grid, this.ballMesh, this.ballRingMesh);
   }
 
   private createBallMesh(): Mesh<SphereGeometry, MeshStandardMaterial> {
@@ -139,6 +144,22 @@ export class SceneApp {
     );
 
     mesh.name = 'Volleyball';
+
+    return mesh;
+  }
+
+  private createBallRingMesh(): Mesh<SphereGeometry, MeshBasicMaterial> {
+    const mesh = new Mesh(
+      new SphereGeometry(this.ball.radius * 1.08, 12, 8),
+      new MeshBasicMaterial({
+        color: 0x1b4d8f,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.72
+      })
+    );
+
+    mesh.name = 'VolleyballFeedbackRing';
 
     return mesh;
   }
@@ -175,6 +196,9 @@ export class SceneApp {
     this.ball.integrate(deltaSeconds, this.debugPanel.params);
     this.resolveCollision();
     this.ballMesh.position.copy(this.ball.position);
+    this.ballRingMesh.position.copy(this.ball.position);
+    this.ballRingMesh.rotation.x += deltaSeconds * 3.1;
+    this.ballRingMesh.rotation.y += deltaSeconds * 4.2;
     this.pointerHint.hidden = input.pointerLocked;
     this.debugPanel.update({
       isPlatformReady: input.platformReady,
