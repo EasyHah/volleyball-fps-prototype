@@ -4,7 +4,7 @@ import type { DebugState, TunableParams } from '../types/contact';
 
 export const DEFAULT_PARAMS: TunableParams = {
   gravity: -9.8,
-  linearDamping: 0.995,
+  linearDamping: 0.9995,
   bounceStrength: 0.85,
   assistCorrection: 0.35,
   liftBias: 1.6,

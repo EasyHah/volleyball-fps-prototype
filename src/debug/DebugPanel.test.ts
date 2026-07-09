@@ -7,7 +7,7 @@ describe('DebugPanel helpers', () => {
   test('exports shared default tuning params', () => {
     expect(DEFAULT_PARAMS).toMatchObject({
       gravity: -9.8,
-      linearDamping: 0.995,
+      linearDamping: 0.9995,
       bounceStrength: 0.85,
       assistCorrection: 0.35,
       liftBias: 1.6,

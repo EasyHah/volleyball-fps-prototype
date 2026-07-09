@@ -16,7 +16,7 @@ import type { ContactSurface, ContactSurfaceProvider, TunableParams } from '../t
 
 const DEG_TO_RAD = Math.PI / 180;
 const LOCAL_ORIGIN = new Vector3(0, -0.22, -0.42);
-const LOCAL_RIGHT = new Vector3(1, 0, 0);
+const LOCAL_RIGHT = new Vector3(-1, 0, 0);
 const LOCAL_UP = new Vector3(0, 1, 0);
 const LOCAL_NORMAL = new Vector3(0, 0, -1);
 const INACTIVE_OPACITY = 0.18;
@@ -94,15 +94,15 @@ export class ArmContactSurface implements ContactSurfaceProvider {
     this.flashSeconds = Math.max(0, this.flashSeconds - deltaSeconds);
 
     const pitchRadians = params.surfacePitch * DEG_TO_RAD;
-    const localNormal = LOCAL_NORMAL.clone().applyAxisAngle(LOCAL_RIGHT, pitchRadians);
+    const localUp = LOCAL_UP.clone().applyAxisAngle(LOCAL_RIGHT, pitchRadians);
 
     this.localSurface.active = platformReady;
     this.localSurface.origin.copy(LOCAL_ORIGIN);
-    this.localSurface.normal.copy(safeNormalize(localNormal, createPlayerForward()));
     this.localSurface.right.copy(LOCAL_RIGHT);
-    this.localSurface.up.copy(safeNormalize(
-      this.localSurface.normal.clone().cross(this.localSurface.right),
-      createWorldUp()
+    this.localSurface.up.copy(safeNormalize(localUp, createWorldUp()));
+    this.localSurface.normal.copy(safeNormalize(
+      this.localSurface.right.clone().cross(this.localSurface.up),
+      createPlayerForward()
     ));
     this.localSurface.width = params.surfaceWidth;
     this.localSurface.height = params.surfaceHeight;
