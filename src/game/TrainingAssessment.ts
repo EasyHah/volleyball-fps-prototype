@@ -58,8 +58,22 @@ const gradeFor = (total: number): TrainingGrade => {
 
 export const validateTrainingConfig = (config: TrainingConfig): void => {
   const { legalLanding, landing, speed, descent, contact, weights } = config;
+  const numericValues = [
+    legalLanding.minX, legalLanding.maxX, legalLanding.minZ, legalLanding.maxZ,
+    config.defaultTarget.x, config.defaultTarget.z,
+    landing.fullScoreDistance, landing.zeroScoreDistance,
+    speed.fullScore, speed.zeroScore,
+    descent.fullScoreDegrees, descent.zeroScoreDegrees,
+    contact.fullScoreDistance, contact.zeroScoreDistance
+  ];
+  if (numericValues.some((value) => !Number.isFinite(value))) {
+    throw new Error('Training configuration values must be finite numbers.');
+  }
   if (legalLanding.maxX <= legalLanding.minX || legalLanding.maxZ <= legalLanding.minZ) {
     throw new Error('Training legal landing area must be positive.');
+  }
+  if (!isLegalLanding(config.defaultTarget, config)) {
+    throw new Error('Training default target must be inside the legal landing area.');
   }
 
   const ranges = [
@@ -72,8 +86,8 @@ export const validateTrainingConfig = (config: TrainingConfig): void => {
     throw new Error('Training score ranges must be nonnegative and increase from full to zero.');
   }
 
-  const weightValues = Object.values(weights);
-  if (weightValues.some((weight) => weight < 0) || Math.abs(weightValues.reduce((sum, weight) => sum + weight, 0) - 1) > 1e-6) {
+  const weightValues = [weights.landing, weights.speed, weights.descent, weights.contact];
+  if (weightValues.some((weight) => typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) || Math.abs(weightValues.reduce((sum, weight) => sum + weight, 0) - 1) > 1e-6) {
     throw new Error('Training assessment weights must be nonnegative and sum to one.');
   }
 };
