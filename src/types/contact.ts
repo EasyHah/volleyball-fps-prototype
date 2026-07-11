@@ -13,7 +13,6 @@ export interface ContactSurface {
 export interface CollisionParams {
   bounceStrength: number;
   assistCorrection: number;
-  liftBias: number;
 }
 
 export interface CollisionInput {
@@ -46,6 +45,7 @@ export interface DebugState {
 export interface TunableParams extends CollisionParams {
   gravity: number;
   linearDamping: number;
+  lookSensitivity: number;
   surfacePitch: number;
   surfaceWidth: number;
   surfaceHeight: number;

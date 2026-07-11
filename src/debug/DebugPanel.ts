@@ -5,9 +5,9 @@ import type { DebugState, TunableParams } from '../types/contact';
 export const DEFAULT_PARAMS: TunableParams = {
   gravity: -9.8,
   linearDamping: 0.9995,
+  lookSensitivity: 0.002,
   bounceStrength: 0.85,
   assistCorrection: 0.35,
-  liftBias: 1.6,
   surfacePitch: 18,
   surfaceWidth: 1.35,
   surfaceHeight: 0.52,
@@ -46,9 +46,9 @@ export class DebugPanel {
     });
 
     this.controllers.push(
+      this.gui.add(this.params, 'lookSensitivity', 0.0005, 0.005, 0.0001).name('Look sensitivity'),
       this.gui.add(this.params, 'bounceStrength', 0.1, 1.5, 0.01).name('Bounce'),
       this.gui.add(this.params, 'assistCorrection', 0, 1, 0.01).name('Assist'),
-      this.gui.add(this.params, 'liftBias', 0, 4, 0.05).name('Lift'),
       this.gui.add(this.params, 'surfacePitch', -30, 45, 1).name('Plane pitch'),
       this.gui.add(this.params, 'surfaceWidth', 0.5, 2.2, 0.01).name('Plane width'),
       this.gui.add(this.params, 'surfaceHeight', 0.25, 1.1, 0.01).name('Plane height'),

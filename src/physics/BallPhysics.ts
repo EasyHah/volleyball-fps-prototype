@@ -21,6 +21,7 @@ export class BallPhysics {
   readonly velocity = DEFAULT_VELOCITY.clone();
 
   private collisionCooldownSeconds = 0;
+  private active = false;
 
   get speed(): number {
     return this.velocity.length();
@@ -30,30 +31,52 @@ export class BallPhysics {
     return this.collisionCooldownSeconds > 0;
   }
 
+  get isActive(): boolean {
+    return this.active;
+  }
+
+  get isDead(): boolean {
+    return !this.active;
+  }
+
   reset(position = DEFAULT_POSITION, velocity = DEFAULT_VELOCITY): void {
     this.position.copy(position);
     this.previousPosition.copy(position);
     this.velocity.copy(velocity);
     this.collisionCooldownSeconds = 0;
+    this.active = false;
   }
 
-  serve(speed: number): void {
-    const start = new Vector3(
-      randomBetween(-0.7, 0.7),
-      randomBetween(1.55, 2.05),
-      -7.5
-    );
-    const target = new Vector3(
-      randomBetween(-0.25, 0.25),
-      randomBetween(1.22, 1.42),
-      -0.22
-    );
+  /**
+   * Serve the ball from the front, descending toward a target. If `target`
+   * is provided the serve aims for the tray's world position; otherwise a
+   * default fixed position is used (backward-compatible for tests).
+   */
+  serve(speed: number, target?: Vector3): boolean {
+    if (this.active) {
+      return false;
+    }
 
-    const velocity = this.createServeVelocity(start, target, speed);
+    // Toss the ball in from the front and above so it descends onto the
+    // horizontal tray. Start is fixed in world space (the "server" stays put);
+    // the target follows the player's tray position so moving still works.
+    const start = new Vector3(
+      randomBetween(-0.6, 0.6),
+      randomBetween(2.6, 3.2),
+      -4.5
+    );
+    const tgt = target
+      ? new Vector3(randomBetween(-0.2, 0.2), target.y, target.z)
+      : new Vector3(randomBetween(-0.2, 0.2), 1.33, -0.17);
+
+    const velocity = this.createServeVelocity(start, tgt, speed);
 
     this.position.copy(start);
     this.previousPosition.copy(start);
     this.velocity.copy(velocity);
+    this.collisionCooldownSeconds = 0;
+    this.active = true;
+    return true;
   }
 
   integrate(deltaSeconds: number, params: BallIntegrationParams): void {
@@ -72,6 +95,10 @@ export class BallPhysics {
 
   startCollisionCooldown(seconds: number): void {
     this.collisionCooldownSeconds = Math.max(this.collisionCooldownSeconds, seconds);
+  }
+
+  markDead(): void {
+    this.active = false;
   }
 
   private createServeVelocity(start: Vector3, target: Vector3, speed: number): Vector3 {

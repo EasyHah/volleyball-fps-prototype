@@ -8,9 +8,9 @@ describe('DebugPanel helpers', () => {
     expect(DEFAULT_PARAMS).toMatchObject({
       gravity: -9.8,
       linearDamping: 0.9995,
+      lookSensitivity: 0.002,
       bounceStrength: 0.85,
       assistCorrection: 0.35,
-      liftBias: 1.6,
       surfacePitch: 18,
       surfaceWidth: 1.35,
       surfaceHeight: 0.52,

@@ -23,41 +23,95 @@ describe('BallPhysics', () => {
     expect(ball.velocity.y).toBeLessThan(startVelocityY);
   });
 
-  it('serve starts from front and sends ball toward player', () => {
+  it('serve starts from front and above, descending toward the player', () => {
     const ball = new BallPhysics();
 
     ball.serve(9);
 
-    expect(ball.position.z).toBeLessThan(-5);
+    expect(ball.position.z).toBeLessThan(-4);
     expect(ball.velocity.z).toBeGreaterThan(0);
-    expect(ball.velocity.y).toBeGreaterThan(0);
+    expect(ball.velocity.y).toBeLessThan(0);
     expect(ball.speed).toBeCloseTo(9);
   });
 
-  it('serve trajectory reaches the arm platform height near the player', () => {
+  it('serve trajectory reaches the default target area near the player', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-
     const ball = new BallPhysics();
 
     ball.serve(8.5);
 
-    let heightNearPlatform: number | null = null;
-
+    let reached = false;
     for (let i = 0; i < 160; i += 1) {
-      ball.integrate(1 / 120, {
-        gravity: -9.8,
-        linearDamping: 0.9995
-      });
-
+      ball.integrate(1 / 120, { gravity: -9.8, linearDamping: 0.9995 });
       if (ball.position.z >= -0.3) {
-        heightNearPlatform = ball.position.y;
+        expect(ball.position.y).toBeGreaterThan(1.05);
+        expect(ball.position.y).toBeLessThan(1.65);
+        reached = true;
         break;
       }
     }
+    expect(reached).toBe(true);
+  });
 
-    expect(heightNearPlatform).not.toBeNull();
-    expect(heightNearPlatform).toBeGreaterThan(1.05);
-    expect(heightNearPlatform).toBeLessThan(1.65);
+  it('serve is ignored while the ball is already active', () => {
+    const random = vi.spyOn(Math, 'random');
+    random.mockReturnValue(0.5);
+    const ball = new BallPhysics();
+
+    expect(ball.serve(8.5)).toBe(true);
+    const servedPosition = ball.position.clone();
+    const servedVelocity = ball.velocity.clone();
+
+    random.mockReturnValue(0.9);
+    expect(ball.serve(8.5)).toBe(false);
+
+    expect(ball.position.equals(servedPosition)).toBe(true);
+    expect(ball.velocity.equals(servedVelocity)).toBe(true);
+  });
+
+  it('serve is allowed again after the ball is marked dead', () => {
+    const random = vi.spyOn(Math, 'random');
+    random.mockReturnValue(0.5);
+    const ball = new BallPhysics();
+
+    ball.serve(8.5);
+
+    ball.markDead();
+
+    expect(ball.isActive).toBe(false);
+
+    const deadPosition = ball.position.clone();
+    random.mockReturnValue(0.9);
+    expect(ball.serve(8.5)).toBe(true);
+
+    expect(ball.isActive).toBe(true);
+    expect(ball.position.equals(deadPosition)).toBe(false);
+  });
+
+  it('serve targets a provided tray position instead of the default', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const ball = new BallPhysics();
+    const movedTray = new Vector3(0.5, 1.15, -0.05);
+
+    ball.serve(8.5, movedTray);
+
+    // random=0.5 → start x = -0.6+0.5*1.2=0.0, y=2.6+0.5*0.6=2.9, z=-4.5
+    // target x = -0.2+0.5*0.4=0.0, y=1.15, z=-0.05
+    // ball moves +Z (toward -0.05 player-close target)
+    expect(ball.velocity.z).toBeGreaterThan(0);
+    expect(ball.speed).toBeCloseTo(8.5);
+
+    let reachedTrayZ = false;
+    for (let i = 0; i < 160; i++) {
+      ball.integrate(1 / 120, { gravity: -9.8, linearDamping: 0.9995 });
+      if (ball.position.z >= movedTray.z - 0.2) {
+        expect(ball.position.y).toBeGreaterThan(movedTray.y - 0.15);
+        expect(ball.position.y).toBeLessThan(movedTray.y + 0.15);
+        reachedTrayZ = true;
+        break;
+      }
+    }
+    expect(reachedTrayZ).toBe(true);
   });
 
   it('collision cooldown counts down to zero', () => {

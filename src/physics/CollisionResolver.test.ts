@@ -23,8 +23,7 @@ const createInput = (overrides: Partial<CollisionInput> = {}): CollisionInput =>
   surface: createSurface(),
   params: {
     bounceStrength: 1,
-    assistCorrection: 0,
-    liftBias: 0
+    assistCorrection: 0
   },
   assistedTargetVelocity: new Vector3(2, 3, 4),
   ...overrides
@@ -42,7 +41,7 @@ describe('resolveBallSurfaceCollision', () => {
     expect(result.outgoingVelocity.x).toBeCloseTo(0);
     expect(result.outgoingVelocity.y).toBeCloseTo(0);
     expect(result.outgoingVelocity.z).toBeCloseTo(4);
-    expect(result.penetrationCorrection.equals(new Vector3(0, 0, 0.1))).toBe(true);
+    expect(result.penetrationCorrection.equals(new Vector3(0, 0, 1.1))).toBe(true);
     expect(result.incidenceAngleDeg).toBeCloseTo(0);
   });
 
@@ -93,6 +92,54 @@ describe('resolveBallSurfaceCollision', () => {
     expect(result.incidenceAngleDeg).toBeNull();
   });
 
+  it('hits when the crossing point is within the radius-inflated rectangle but outside the bare one', () => {
+    // width 2 -> bare half 1; radius 0.4 inflates to half 1.4. Cross at x 1.2.
+    const input = createInput({
+      previousPosition: new Vector3(1.2, 0, 1),
+      nextPosition: new Vector3(1.2, 0, -1),
+      radius: 0.4
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(true);
+  });
+
+  it('hits when the ball is already within contact range at frame start and still approaching', () => {
+    // center starts at z 0.05, radius 0.1 -> already touching; moving toward plane.
+    const input = createInput({
+      previousPosition: new Vector3(0, 0, 0.05),
+      nextPosition: new Vector3(0, 0, -0.05),
+      velocity: new Vector3(0, 0, -4)
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(true);
+  });
+
+  it('misses when an approaching ball is already wholly behind the one-sided plane', () => {
+    const input = createInput({
+      previousPosition: new Vector3(0, 0, -1),
+      nextPosition: new Vector3(0, 0, -1.1),
+      velocity: new Vector3(0, 0, -4)
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(false);
+    expect(result.penetrationCorrection.equals(new Vector3(0, 0, 0))).toBe(true);
+  });
+
+  it('pushes the ball out by its full overlap when it ends deeply behind the plane', () => {
+    const input = createInput({
+      previousPosition: new Vector3(0, 0, 0.15),
+      nextPosition: new Vector3(0, 0, -0.35),
+      velocity: new Vector3(0, 0, -6)
+    });
+    const result = resolveBallSurfaceCollision(input);
+
+    expect(result.hit).toBe(true);
+    expect(result.penetrationCorrection.z).toBeCloseTo(0.45);
+  });
+
   it('misses when the surface is inactive', () => {
     const input = createInput({
       surface: createSurface({ active: false })
@@ -112,8 +159,7 @@ describe('resolveBallSurfaceCollision', () => {
     const result = resolveBallSurfaceCollision(createInput({
       params: {
         bounceStrength: 0.7,
-        assistCorrection: 1,
-        liftBias: 3
+        assistCorrection: 1
       },
       assistedTargetVelocity: targetVelocity
     }));

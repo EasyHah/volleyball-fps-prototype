@@ -155,3 +155,31 @@ input {
   line-height: 1.35;
   backdrop-filter: blur(10px);
 }
+
+.stop-serve-button {
+  position: absolute;
+  right: 16px;
+  bottom: 84px;
+  z-index: 10;
+  min-width: 112px;
+  padding: 8px 12px;
+  color: #f8fafc;
+  cursor: pointer;
+  background: rgba(110, 25, 35, 0.82);
+  border: 1px solid rgba(255, 210, 214, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+}
+
+.stop-serve-button:hover,
+.stop-serve-button:focus-visible {
+  background: rgba(150, 33, 46, 0.92);
+  outline: 2px solid rgba(248, 250, 252, 0.82);
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .hud {
+    display: none;
+  }
+}

@@ -3,12 +3,11 @@ import {
   Clock,
   Color,
   DirectionalLight,
-  GridHelper,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   PerspectiveCamera,
-  PlaneGeometry,
   Scene,
   SphereGeometry,
   Vector3,
@@ -16,11 +15,22 @@ import {
 } from 'three';
 
 import { DebugPanel } from '../debug/DebugPanel';
+import { applyLateralReceiveAssist } from '../game/lateralReceiveAssist';
+import { isReceiveAssistActive } from '../game/receiveAssistGate';
+import { shouldResetPlatformOnRelease } from '../game/platformReleaseReset';
+import { ReceiveModeController } from '../game/ReceiveModeController';
+import { createReceiveTargetVelocity } from '../game/returnVelocity';
 import { InputController } from '../input/InputController';
 import { createPlayerForward, safeNormalize } from '../math/vector';
 import { BallPhysics } from '../physics/BallPhysics';
 import { resolveBallSurfaceCollision } from '../physics/CollisionResolver';
-import { ArmContactSurface } from '../player/ArmContactSurface';
+import {
+  ArmContactSurface,
+  DEFAULT_PLATFORM_CONTROL,
+  type PlatformControl
+} from '../player/ArmContactSurface';
+import { createCourtEnvironment } from '../scene/CourtEnvironment';
+import { disposeObjectTree } from '../scene/disposeObjectTree';
 import type { DebugState } from '../types/contact';
 
 const CAMERA_HEIGHT = 1.55;
@@ -28,23 +38,37 @@ const MOVE_SPEED = 3.2;
 const MAX_DELTA_SECONDS = 1 / 30;
 const FALL_RESET_Y = -1.5;
 const FAR_RESET_DISTANCE = 13;
+const PLATFORM_LOOK_SENSITIVITY = 0.0022;
+const PLATFORM_WHEEL_SENSITIVITY = 0.002;
+const PLATFORM_MAX_LATERAL_OFFSET = 0.42;
+const PLATFORM_MAX_VERTICAL_OFFSET = 0.34;
+const PLATFORM_MAX_ANGLE = 0.42;
+const CAMERA_TRACK_SPEED = 0.45;
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 export class SceneApp {
   private readonly shell: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly reticle: HTMLElement;
   private readonly pointerHint: HTMLElement;
+  private readonly stopServeButton: HTMLButtonElement;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(72, 1, 0.01, 100);
   private readonly renderer: WebGLRenderer;
   private readonly clock = new Clock();
   private readonly input: InputController;
   private readonly arms = new ArmContactSurface();
+  private readonly receiveMode = new ReceiveModeController();
+  private readonly receiveLookTarget = new Object3D();
+  private readonly platformControl: PlatformControl = { ...DEFAULT_PLATFORM_CONTROL };
+  private readonly environment = createCourtEnvironment();
   private readonly ball = new BallPhysics();
   private readonly ballMesh: Mesh<SphereGeometry, MeshStandardMaterial>;
   private readonly ballRingMesh: Mesh<SphereGeometry, MeshBasicMaterial>;
   private readonly debugPanel: DebugPanel;
   private animationFrameId = 0;
+  private wasPlatformReady = false;
   private lastHitState: Pick<DebugState, 'lastHit' | 'incidenceAngleDeg' | 'outgoingSpeed' | 'contactPoint'> = {
     lastHit: false,
     incidenceAngleDeg: null,
@@ -65,9 +89,15 @@ export class SceneApp {
 
     this.pointerHint = document.createElement('div');
     this.pointerHint.className = 'pointer-hint';
-    this.pointerHint.textContent = 'Click to lock pointer. WASD move, mouse look, F platform, Space serve.';
+    this.pointerHint.textContent = 'Click to lock pointer. WASD move, mouse look, hold LMB to bring arms together, Space serve.';
 
-    this.shell.append(this.canvas, this.reticle, this.pointerHint);
+    this.stopServeButton = document.createElement('button');
+    this.stopServeButton.className = 'stop-serve-button';
+    this.stopServeButton.type = 'button';
+    this.stopServeButton.textContent = 'Stop serve';
+    this.stopServeButton.addEventListener('click', this.stopServe);
+
+    this.shell.append(this.canvas, this.reticle, this.stopServeButton, this.pointerHint);
     this.parent.replaceChildren(this.shell);
 
     this.renderer = new WebGLRenderer({
@@ -95,8 +125,11 @@ export class SceneApp {
   dispose(): void {
     window.cancelAnimationFrame(this.animationFrameId);
     window.removeEventListener('resize', this.handleResize);
+    this.stopServeButton.removeEventListener('click', this.stopServe);
     this.input.dispose();
     this.debugPanel.dispose();
+    disposeObjectTree(this.environment);
+    disposeObjectTree(this.arms.group);
     this.renderer.dispose();
     this.ballMesh.geometry.dispose();
     this.ballMesh.material.dispose();
@@ -114,23 +147,15 @@ export class SceneApp {
     const sunLight = new DirectionalLight(0xffffff, 1.8);
     sunLight.position.set(4, 7, 3);
 
-    const floor = new Mesh(
-      new PlaneGeometry(12, 18),
-      new MeshStandardMaterial({
-        color: 0x2d8f50,
-        roughness: 0.85
-      })
-    );
-    floor.name = 'CourtFloor';
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.z = -4;
-
-    const grid = new GridHelper(12, 12, 0xf3f7fb, 0x85b88b);
-    grid.name = 'CourtGrid';
-    grid.position.set(0, 0.012, -4);
-
     this.camera.add(this.arms.group);
-    this.scene.add(this.camera, ambientLight, sunLight, floor, grid, this.ballMesh, this.ballRingMesh);
+    this.scene.add(
+      this.camera,
+      ambientLight,
+      sunLight,
+      this.environment,
+      this.ballMesh,
+      this.ballRingMesh
+    );
   }
 
   private createBallMesh(): Mesh<SphereGeometry, MeshStandardMaterial> {
@@ -174,34 +199,82 @@ export class SceneApp {
 
   private update(deltaSeconds: number): void {
     const input = this.input.consumeSnapshot();
+    if (shouldResetPlatformOnRelease(this.wasPlatformReady, input.platformReady)) {
+      Object.assign(this.platformControl, DEFAULT_PLATFORM_CONTROL);
+    }
+    this.wasPlatformReady = input.platformReady;
+    const receiveMode = this.receiveMode.update(
+      this.ball.position,
+      this.camera.position,
+      this.camera.quaternion
+    );
 
-    this.input.applyLook(this.camera, input.lookDelta);
+    this.arms.update(
+      input.platformReady,
+      this.debugPanel.params,
+      this.camera,
+      deltaSeconds,
+      this.platformControl
+    );
+    const receiveAssistActive = isReceiveAssistActive(
+      receiveMode,
+      input.platformReady,
+      this.arms.isReady
+    );
+
+    if (receiveAssistActive) {
+      this.updatePlatformControl(input.lookDelta.x, input.lookDelta.y, input.wheelDelta);
+      this.trackBall(deltaSeconds);
+    } else {
+      this.input.applyLook(
+        this.camera,
+        input.lookDelta,
+        this.debugPanel.params.lookSensitivity
+      );
+    }
     this.moveCamera(input.movement, deltaSeconds);
-
-    if (
-      input.servePressed
-      || this.ball.position.y < FALL_RESET_Y
-      || this.ball.position.distanceTo(this.camera.position) > FAR_RESET_DISTANCE
-    ) {
-      this.ball.serve(this.debugPanel.params.serveSpeed);
-      this.lastHitState = {
-        lastHit: false,
-        incidenceAngleDeg: null,
-        outgoingSpeed: 0,
-        contactPoint: null
-      };
+    if (receiveAssistActive) {
+      this.camera.position.x = applyLateralReceiveAssist(
+        this.camera.position.x,
+        this.ball.position.x,
+        deltaSeconds
+      );
     }
 
-    this.arms.update(input.platformReady, this.debugPanel.params, this.camera, deltaSeconds);
-    this.ball.integrate(deltaSeconds, this.debugPanel.params);
-    this.resolveCollision();
-    this.ballMesh.position.copy(this.ball.position);
-    this.ballRingMesh.position.copy(this.ball.position);
-    this.ballRingMesh.rotation.x += deltaSeconds * 3.1;
-    this.ballRingMesh.rotation.y += deltaSeconds * 4.2;
+    if (input.stopServePressed) {
+      this.stopServe();
+    } else if (input.servePressed || (this.ball.isActive && (
+      this.ball.position.y < FALL_RESET_Y
+      || this.ball.position.distanceTo(this.camera.position) > FAR_RESET_DISTANCE
+    ))) {
+      if (this.ball.isActive && !input.servePressed) {
+        this.ball.markDead();
+      }
+
+      const trayOrigin = this.arms.getSurface().origin;
+      if (this.ball.serve(this.debugPanel.params.serveSpeed, trayOrigin)) {
+        this.lastHitState = {
+          lastHit: false,
+          incidenceAngleDeg: null,
+          outgoingSpeed: 0,
+          contactPoint: null
+        };
+      }
+    }
+
+    if (this.ball.isActive) {
+      this.ball.integrate(deltaSeconds, this.debugPanel.params);
+      this.resolveCollision(receiveAssistActive);
+      this.ballMesh.position.copy(this.ball.position);
+      this.ballRingMesh.position.copy(this.ball.position);
+      this.ballRingMesh.rotation.x += deltaSeconds * 3.1;
+      this.ballRingMesh.rotation.y += deltaSeconds * 4.2;
+    }
+    this.ballMesh.visible = this.ball.isActive;
+    this.ballRingMesh.visible = this.ball.isActive;
     this.pointerHint.hidden = input.pointerLocked;
     this.debugPanel.update({
-      isPlatformReady: input.platformReady,
+      isPlatformReady: this.arms.isReady,
       lastHit: this.lastHitState.lastHit,
       ballSpeed: this.ball.speed,
       incidenceAngleDeg: this.lastHitState.incidenceAngleDeg,
@@ -234,12 +307,17 @@ export class SceneApp {
     }
   }
 
-  private resolveCollision(): void {
+  private resolveCollision(receiveAssistActive: boolean): void {
     if (this.ball.isCoolingDown) {
       return;
     }
 
-    const assistedTargetVelocity = this.createAssistedTargetVelocity();
+    const assistedTargetVelocity = receiveAssistActive
+      ? createReceiveTargetVelocity(
+        this.platformControl,
+        Math.max(1, this.ball.speed) * this.debugPanel.params.bounceStrength
+      )
+      : this.createAssistedTargetVelocity();
     const result = resolveBallSurfaceCollision({
       previousPosition: this.ball.previousPosition,
       nextPosition: this.ball.position,
@@ -272,6 +350,52 @@ export class SceneApp {
 
     return safeNormalize(forward, createPlayerForward())
       .multiplyScalar(Math.max(1, this.ball.speed) * this.debugPanel.params.bounceStrength);
+  }
+
+  private readonly stopServe = (): void => {
+    if (!this.ball.isActive) {
+      return;
+    }
+
+    this.ball.markDead();
+    this.lastHitState = {
+      lastHit: false,
+      incidenceAngleDeg: null,
+      outgoingSpeed: 0,
+      contactPoint: null
+    };
+  };
+
+  private updatePlatformControl(mouseX: number, mouseY: number, wheelDelta: number): void {
+    this.platformControl.lateralOffset = clamp(
+      this.platformControl.lateralOffset + mouseX * PLATFORM_LOOK_SENSITIVITY,
+      -PLATFORM_MAX_LATERAL_OFFSET,
+      PLATFORM_MAX_LATERAL_OFFSET
+    );
+    this.platformControl.inwardRoll = clamp(
+      -this.platformControl.lateralOffset * 0.72,
+      -PLATFORM_MAX_ANGLE,
+      PLATFORM_MAX_ANGLE
+    );
+    this.platformControl.remotePitch = clamp(
+      this.platformControl.remotePitch - mouseY * PLATFORM_LOOK_SENSITIVITY,
+      -PLATFORM_MAX_ANGLE,
+      PLATFORM_MAX_ANGLE
+    );
+    this.platformControl.verticalOffset = clamp(
+      this.platformControl.verticalOffset - wheelDelta * PLATFORM_WHEEL_SENSITIVITY,
+      -PLATFORM_MAX_VERTICAL_OFFSET,
+      PLATFORM_MAX_VERTICAL_OFFSET
+    );
+  }
+
+  private trackBall(deltaSeconds: number): void {
+    this.receiveLookTarget.position.copy(this.camera.position);
+    this.receiveLookTarget.lookAt(this.ball.position);
+    this.camera.quaternion.slerp(
+      this.receiveLookTarget.quaternion,
+      1 - Math.exp(-CAMERA_TRACK_SPEED * deltaSeconds)
+    );
   }
 
   private readonly handleResize = (): void => {
