@@ -6,12 +6,17 @@ export const DEFAULT_PARAMS: TunableParams = {
   gravity: -9.8,
   linearDamping: 0.9995,
   lookSensitivity: 0.002,
+  visualLockStrength: 0.45,
   bounceStrength: 0.85,
   assistCorrection: 0.35,
   surfacePitch: 18,
   surfaceWidth: 1.35,
   surfaceHeight: 0.52,
-  serveSpeed: 8.5
+  serveSpeed: 8.5,
+  slowMotionScale: 0.35,
+  trajectoryAssistRadius: 1,
+  trajectoryAssistTime: 1.5,
+  trajectorySampleInterval: 1 / 30
 };
 
 export const formatDebugNumber = (value: number, digits = 2): string => value.toFixed(digits);
@@ -47,12 +52,17 @@ export class DebugPanel {
 
     this.controllers.push(
       this.gui.add(this.params, 'lookSensitivity', 0.0005, 0.005, 0.0001).name('Look sensitivity'),
+      this.gui.add(this.params, 'visualLockStrength', 0, 1, 0.01).name('Visual lock strength'),
       this.gui.add(this.params, 'bounceStrength', 0.1, 1.5, 0.01).name('Bounce'),
       this.gui.add(this.params, 'assistCorrection', 0, 1, 0.01).name('Assist'),
       this.gui.add(this.params, 'surfacePitch', -30, 45, 1).name('Plane pitch'),
       this.gui.add(this.params, 'surfaceWidth', 0.5, 2.2, 0.01).name('Plane width'),
       this.gui.add(this.params, 'surfaceHeight', 0.25, 1.1, 0.01).name('Plane height'),
       this.gui.add(this.params, 'serveSpeed', 4, 14, 0.1).name('Serve speed'),
+      this.gui.add(this.params, 'slowMotionScale', 0.1, 1, 0.01).name('Slow motion scale'),
+      this.gui.add(this.params, 'trajectoryAssistRadius', 0.25, 3, 0.05).name('Assist radius'),
+      this.gui.add(this.params, 'trajectoryAssistTime', 0.25, 3, 0.05).name('Assist time'),
+      this.gui.add(this.params, 'trajectorySampleInterval', 1 / 120, 1 / 10, 1 / 120).name('Sample interval'),
       this.gui.add({ reset: () => this.reset() }, 'reset').name('Reset')
     );
 

@@ -178,10 +178,57 @@ input {
   outline-offset: 2px;
 }
 
+.assist-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 84px;
+  z-index: 10;
+  display: grid;
+  gap: 8px;
+  width: min(180px, calc(100vw - 32px));
+}
+
+.assist-button {
+  width: 100%;
+  padding: 8px 12px;
+  color: #f8fafc;
+  cursor: pointer;
+  background: rgba(26, 78, 104, 0.88);
+  border: 1px solid rgba(180, 235, 244, 0.42);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+}
+
+.assist-button[aria-pressed="true"] {
+  background: rgba(20, 126, 105, 0.94);
+  border-color: rgba(150, 247, 211, 0.68);
+}
+
+.assist-button[aria-pressed="false"] {
+  background: rgba(87, 48, 67, 0.9);
+  border-color: rgba(246, 178, 192, 0.48);
+}
+
+.assist-button:hover,
+.assist-button:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.82);
+  outline-offset: 2px;
+}
+
+.assist-button:disabled,
+.assist-button[aria-disabled="true"] {
+  color: rgba(217, 227, 239, 0.58);
+  cursor: not-allowed;
+  background: rgba(54, 65, 78, 0.74);
+  border-color: rgba(184, 198, 217, 0.2);
+  box-shadow: none;
+  opacity: 0.7;
+}
+
 .assessment-panel {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  bottom: 16px;
+  left: 16px;
   z-index: 10;
   width: min(280px, calc(100vw - 32px));
   padding: 14px 16px;
@@ -288,9 +335,15 @@ input {
   }
 
   .assessment-panel {
-    top: auto;
-    right: 12px;
+    right: auto;
     bottom: 142px;
+    left: 12px;
     width: min(300px, calc(100vw - 24px));
+  }
+
+  .assist-controls {
+    right: 12px;
+    bottom: 76px;
+    width: min(180px, calc(100vw - 24px));
   }
 }

@@ -13,12 +13,17 @@ const params: TunableParams = {
   gravity: -9.8,
   linearDamping: 0.9995,
   lookSensitivity: 0.002,
+  visualLockStrength: 0.45,
   bounceStrength: 0.85,
   assistCorrection: 0.35,
   surfacePitch: 18,
   surfaceWidth: 1.35,
   surfaceHeight: 0.52,
-  serveSpeed: 8.5
+  serveSpeed: 8.5,
+  slowMotionScale: 0.35,
+  trajectoryAssistRadius: 1,
+  trajectoryAssistTime: 1.5,
+  trajectorySampleInterval: 1 / 30
 };
 
 describe('ArmContactSurface', () => {

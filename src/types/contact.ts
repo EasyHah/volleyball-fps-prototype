@@ -46,10 +46,15 @@ export interface TunableParams extends CollisionParams {
   gravity: number;
   linearDamping: number;
   lookSensitivity: number;
+  visualLockStrength: number;
   surfacePitch: number;
   surfaceWidth: number;
   surfaceHeight: number;
   serveSpeed: number;
+  slowMotionScale: number;
+  trajectoryAssistRadius: number;
+  trajectoryAssistTime: number;
+  trajectorySampleInterval: number;
 }
 
 export interface ContactSurfaceProvider {
