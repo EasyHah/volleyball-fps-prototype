@@ -16,10 +16,14 @@ describe('TargetSelectionController', () => {
 
     expect(candidate).toEqual({ x: passingTrainingConfig.legalLanding.maxX, z: passingTrainingConfig.legalLanding.minZ });
     expect(controller.requestConfirmation()).toBe(true);
-    expect(controller.confirm()).toEqual(candidate);
+    const confirmedTarget = controller.confirm();
+
+    expect(confirmedTarget).toEqual(candidate);
+    expect(controller.state).toBe('playing');
     expect(controller.target).toEqual(candidate);
 
     candidate.x = 0;
+    confirmedTarget.z = 0;
     const target = controller.target;
     target.z = 0;
     expect(controller.target).toEqual({ x: passingTrainingConfig.legalLanding.maxX, z: passingTrainingConfig.legalLanding.minZ });
@@ -32,10 +36,28 @@ describe('TargetSelectionController', () => {
     controller.select({ x: 1, z: -2 });
     controller.requestConfirmation();
 
-    expect(controller.cancel()).toEqual({ x: 0.75, z: -3 });
+    const restoredTarget = controller.cancel();
+
+    expect(restoredTarget).toEqual({ x: 0.75, z: -3 });
     expect(controller.state).toBe('selecting');
     expect(controller.candidate).toEqual({ x: 0.75, z: -3 });
+    restoredTarget.x = 0;
+    expect(controller.target).toEqual({ x: 0.75, z: -3 });
     expect(controller.select({ x: 1, z: -2 })).toEqual({ x: 1, z: -2 });
+  });
+
+  test('cancels to the most recently confirmed target', () => {
+    const controller = new TargetSelectionController(passingTrainingConfig, { x: 0.75, z: -3 });
+
+    controller.enter();
+    controller.select({ x: 1, z: -2 });
+    controller.requestConfirmation();
+    controller.confirm();
+    controller.enter();
+    controller.select({ x: 2, z: -1 });
+    controller.requestConfirmation();
+
+    expect(controller.cancel()).toEqual({ x: 1, z: -2 });
   });
 
   test('rejects invalid state transitions', () => {
@@ -51,5 +73,7 @@ describe('TargetSelectionController', () => {
     controller.select({ x: 0, z: -3 });
     controller.requestConfirmation();
     expect(() => controller.select({ x: 0, z: -3 })).toThrow();
+    expect(() => controller.requestConfirmation()).toThrow();
+    expect(() => controller.enter()).toThrow();
   });
 });
