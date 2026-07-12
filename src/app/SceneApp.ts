@@ -631,6 +631,7 @@ export class SceneApp {
       .join('');
     this.assessmentPanel.innerHTML = `
       <h2>Assessment</h2>
+      <p class="assessment-status">Settled</p>
       <p class="assessment-total"><strong>${result.grade}</strong> <span>${result.total}</span></p>
       <ul>${componentRows}</ul>
     `;

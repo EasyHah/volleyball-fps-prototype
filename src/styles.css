@@ -335,15 +335,29 @@ input {
   }
 
   .assessment-panel {
-    right: auto;
-    bottom: 142px;
+    top: 12px;
     left: 12px;
-    width: min(300px, calc(100vw - 24px));
+    right: 12px;
+    bottom: auto;
+    width: auto;
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+
+  .pointer-hint {
+    right: 12px;
+    bottom: 148px;
+    left: 12px;
+    max-width: none;
+    max-height: 18vh;
+    overflow-y: auto;
   }
 
   .assist-controls {
     right: 12px;
-    bottom: 76px;
+    bottom: 12px;
     width: min(180px, calc(100vw - 24px));
+    max-height: 124px;
+    overflow-y: auto;
   }
 }
