@@ -24,6 +24,14 @@ import { isReceiveAssistActive } from '../game/receiveAssistGate';
 import { passingTrainingConfig } from '../game/passingTrainingConfig';
 import { shouldResetPlatformOnRelease } from '../game/platformReleaseReset';
 import { ReceiveModeController } from '../game/ReceiveModeController';
+import {
+  TrajectoryAssistController,
+  type TrajectoryAssistConfig
+} from '../game/TrajectoryAssistController';
+import {
+  createGravityTrajectoryPredictor,
+  type TrajectoryPrediction
+} from '../game/TrajectoryPredictor';
 import { TargetSelectionController } from '../game/TargetSelectionController';
 import { TrainingRound } from '../game/TrainingRound';
 import { createReceiveTargetVelocity } from '../game/returnVelocity';
@@ -39,6 +47,7 @@ import {
 import { createCourtEnvironment } from '../scene/CourtEnvironment';
 import { disposeObjectTree } from '../scene/disposeObjectTree';
 import { TargetZone } from '../scene/TargetZone';
+import { TrajectoryGuide } from '../scene/TrajectoryGuide';
 import type { AssessmentResult, NormalizedContact } from '../game/TrainingAssessment';
 import type { DebugState } from '../types/contact';
 
@@ -50,7 +59,6 @@ const PLATFORM_WHEEL_SENSITIVITY = 0.002;
 const PLATFORM_MAX_LATERAL_OFFSET = 0.42;
 const PLATFORM_MAX_VERTICAL_OFFSET = 0.34;
 const PLATFORM_MAX_ANGLE = 0.42;
-const CAMERA_TRACK_SPEED = 0.45;
 const TOP_DOWN_CAMERA_POSITION = new Vector3(0, 16, -4);
 const COURT_CENTER = new Vector3(0, 0, -4);
 
@@ -63,6 +71,10 @@ export class SceneApp {
   private readonly pointerHint: HTMLElement;
   private readonly adjustTargetButton: HTMLButtonElement;
   private readonly assessmentPanel: HTMLElement;
+  private readonly assistControls: HTMLElement;
+  private readonly visualLockButton: HTMLButtonElement;
+  private readonly slowMotionButton: HTMLButtonElement;
+  private readonly landingGuideButton: HTMLButtonElement;
   private readonly targetConfirmBackdrop: HTMLElement;
   private readonly targetConfirmButton: HTMLButtonElement;
   private readonly targetCancelButton: HTMLButtonElement;
@@ -77,6 +89,14 @@ export class SceneApp {
   private readonly platformControl: PlatformControl = { ...DEFAULT_PLATFORM_CONTROL };
   private readonly environment = createCourtEnvironment();
   private readonly ball = new BallPhysics();
+  private readonly trajectoryPredictor = createGravityTrajectoryPredictor();
+  private readonly trajectoryAssistConfig: TrajectoryAssistConfig = {
+    slowMotionScale: 0.35,
+    receivingRadius: 1,
+    maxFutureSeconds: 1.5
+  };
+  private readonly trajectoryAssist = new TrajectoryAssistController(this.trajectoryAssistConfig);
+  private readonly trajectoryGuide = new TrajectoryGuide();
   private readonly targetZone = new TargetZone(passingTrainingConfig);
   private readonly targetSelection = new TargetSelectionController(
     passingTrainingConfig,
@@ -93,6 +113,7 @@ export class SceneApp {
   private readonly ballRingMesh: Mesh<SphereGeometry, MeshBasicMaterial>;
   private readonly debugPanel: DebugPanel;
   private animationFrameId = 0;
+  private visualLockEnabled = false;
   private wasPlatformReady = false;
   private lastPlatformContact: NormalizedContact | null = null;
   private readonly firstPersonPosition = new Vector3();
@@ -127,7 +148,16 @@ export class SceneApp {
 
     this.assessmentPanel = document.createElement('section');
     this.assessmentPanel.className = 'assessment-panel';
-    this.assessmentPanel.hidden = true;
+    this.showAssessmentStatus('Press Space to serve');
+
+    this.assistControls = document.createElement('section');
+    this.assistControls.className = 'assist-controls';
+    this.assistControls.setAttribute('aria-label', 'Training assists');
+    this.visualLockButton = this.createAssistButton('Visual lock', this.toggleVisualLock);
+    this.slowMotionButton = this.createAssistButton('Slow motion', this.toggleSlowMotion);
+    this.landingGuideButton = this.createAssistButton('Landing guide', this.toggleLandingGuide);
+    this.assistControls.append(this.visualLockButton, this.slowMotionButton, this.landingGuideButton);
+    this.updateAssistControls();
 
     this.targetConfirmBackdrop = document.createElement('div');
     this.targetConfirmBackdrop.className = 'target-confirm-backdrop';
@@ -160,6 +190,7 @@ export class SceneApp {
       this.adjustTargetButton,
       this.pointerHint,
       this.assessmentPanel,
+      this.assistControls,
       this.targetConfirmBackdrop
     );
     this.parent.replaceChildren(this.shell);
@@ -198,6 +229,7 @@ export class SceneApp {
     disposeObjectTree(this.environment);
     disposeObjectTree(this.arms.group);
     disposeObjectTree(this.targetZone.group);
+    disposeObjectTree(this.trajectoryGuide.group);
     this.renderer.dispose();
     this.ballMesh.geometry.dispose();
     this.ballMesh.material.dispose();
@@ -223,7 +255,8 @@ export class SceneApp {
       this.environment,
       this.ballMesh,
       this.ballRingMesh,
-      this.targetZone.group
+      this.targetZone.group,
+      this.trajectoryGuide.group
     );
   }
 
@@ -266,13 +299,14 @@ export class SceneApp {
     this.animationFrameId = window.requestAnimationFrame(this.tick);
   };
 
-  private update(deltaSeconds: number): void {
+  private update(wallDeltaSeconds: number): void {
     const input = this.input.consumeSnapshot();
     const selectingTarget = this.targetSelection.state !== 'playing';
     this.input.setPointerLockEnabled(!selectingTarget);
     this.input.setGameplayInputEnabled(!selectingTarget);
     if (input.pointerLockExited) {
       this.stopActiveBall();
+      this.clearTrajectoryAssist();
     }
 
     if (selectingTarget) {
@@ -293,6 +327,30 @@ export class SceneApp {
       Object.assign(this.platformControl, DEFAULT_PLATFORM_CONTROL);
     }
     this.wasPlatformReady = input.platformReady;
+
+    let prediction: TrajectoryPrediction | undefined;
+    let simulationDeltaSeconds = wallDeltaSeconds;
+    if (this.ball.isActive) {
+      this.updateTrajectoryAssistConfig();
+      prediction = this.trajectoryPredictor.predict({
+        position: this.ball.position,
+        velocity: this.ball.velocity,
+        radius: this.ball.radius,
+        gravity: this.debugPanel.params.gravity,
+        linearDamping: this.debugPanel.params.linearDamping,
+        sampleIntervalSeconds: this.debugPanel.params.trajectorySampleInterval,
+        maxTimeSeconds: this.debugPanel.params.trajectoryAssistTime,
+        maxSamples: 90
+      });
+      this.trajectoryAssist.update(prediction, this.arms.getSurface().origin);
+      simulationDeltaSeconds = wallDeltaSeconds * this.trajectoryAssist.effectiveTimeScale;
+      if (this.trajectoryAssist.shouldShowGuide) {
+        this.trajectoryGuide.show(prediction.samples, prediction.groundLanding);
+      } else {
+        this.trajectoryGuide.hide();
+      }
+    }
+
     const receiveMode = this.receiveMode.update(
       this.ball.position,
       this.camera.position,
@@ -303,7 +361,7 @@ export class SceneApp {
       input.platformReady,
       this.debugPanel.params,
       this.camera,
-      deltaSeconds,
+      simulationDeltaSeconds,
       this.platformControl
     );
     const receiveAssistActive = isReceiveAssistActive(
@@ -314,7 +372,6 @@ export class SceneApp {
 
     if (receiveAssistActive) {
       this.updatePlatformControl(input.lookDelta.x, input.lookDelta.y, input.wheelDelta);
-      this.trackBall(deltaSeconds);
     } else {
       this.input.applyLook(
         this.camera,
@@ -322,13 +379,16 @@ export class SceneApp {
         this.debugPanel.params.lookSensitivity
       );
     }
-    this.moveCamera(input.movement, deltaSeconds);
+    this.moveCamera(input.movement, wallDeltaSeconds);
     if (receiveAssistActive) {
       this.camera.position.x = applyLateralReceiveAssist(
         this.camera.position.x,
         this.ball.position.x,
-        deltaSeconds
+        simulationDeltaSeconds
       );
+    }
+    if (this.ball.isActive && this.visualLockEnabled) {
+      this.trackBall(simulationDeltaSeconds);
     }
 
     if (input.adjustTargetPressed) {
@@ -338,8 +398,9 @@ export class SceneApp {
     } else if (input.servePressed) {
       const trayOrigin = this.arms.getSurface().origin;
       if (this.ball.serve(this.debugPanel.params.serveSpeed, trayOrigin)) {
+        this.clearTrajectoryAssist();
         this.trainingRound.startServe();
-        this.assessmentPanel.hidden = true;
+        this.showAssessmentStatus('Awaiting landing');
         this.lastPlatformContact = null;
         this.lastHitState = {
           lastHit: false,
@@ -351,7 +412,7 @@ export class SceneApp {
     }
 
     if (this.ball.isActive) {
-      this.ball.integrate(deltaSeconds, this.debugPanel.params);
+      this.ball.integrate(simulationDeltaSeconds, this.debugPanel.params);
       const landing = findFloorLanding(
         this.ball.previousPosition,
         this.ball.position,
@@ -367,13 +428,14 @@ export class SceneApp {
           this.showAssessment(result);
         }
         this.ball.markDead();
+        this.clearTrajectoryAssist();
       } else {
         this.resolveCollision(receiveAssistActive);
       }
       this.ballMesh.position.copy(this.ball.position);
       this.ballRingMesh.position.copy(this.ball.position);
-      this.ballRingMesh.rotation.x += deltaSeconds * 3.1;
-      this.ballRingMesh.rotation.y += deltaSeconds * 4.2;
+      this.ballRingMesh.rotation.x += simulationDeltaSeconds * 3.1;
+      this.ballRingMesh.rotation.y += simulationDeltaSeconds * 4.2;
     }
     this.ballMesh.visible = this.ball.isActive;
     this.ballRingMesh.visible = this.ball.isActive;
@@ -440,6 +502,7 @@ export class SceneApp {
 
     this.lastPlatformContact = this.normalizePlatformContact(result.contactPoint, this.arms.getSurface());
     this.ball.applyCollision(result.outgoingVelocity, result.penetrationCorrection);
+    this.clearTrajectoryAssist();
     this.arms.flashHit();
     this.lastHitState = {
       lastHit: true,
@@ -465,6 +528,8 @@ export class SceneApp {
     }
 
     this.ball.markDead();
+    this.clearTrajectoryAssist();
+    this.showAssessmentStatus('Ball stopped');
     this.lastHitState = {
       lastHit: false,
       incidenceAngleDeg: null,
@@ -475,6 +540,7 @@ export class SceneApp {
 
   private readonly enterTargetSelection = (): void => {
     this.stopActiveBall();
+    this.clearTrajectoryAssist();
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
@@ -568,7 +634,84 @@ export class SceneApp {
       <p class="assessment-total"><strong>${result.grade}</strong> <span>${result.total}</span></p>
       <ul>${componentRows}</ul>
     `;
-    this.assessmentPanel.hidden = false;
+  }
+
+  private showAssessmentStatus(status: string): void {
+    this.assessmentPanel.innerHTML = `
+      <h2>Assessment</h2>
+      <p>${status}</p>
+    `;
+  }
+
+  private createAssistButton(
+    label: string,
+    onClick: () => void
+  ): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.className = 'assist-button';
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    button.dataset.label = label;
+    return button;
+  }
+
+  private readonly toggleVisualLock = (): void => {
+    this.visualLockEnabled = !this.visualLockEnabled;
+    this.updateAssistControls();
+  };
+
+  private readonly toggleSlowMotion = (): void => {
+    this.trajectoryAssist.setSlowMotionEnabled(!this.trajectoryAssist.isSlowMotionEnabled);
+    if (!this.trajectoryAssist.isSlowMotionEnabled) {
+      this.trajectoryGuide.hide();
+    }
+    this.updateAssistControls();
+  };
+
+  private readonly toggleLandingGuide = (): void => {
+    this.trajectoryAssist.setLandingGuideEnabled(!this.trajectoryAssist.isLandingGuideEnabled);
+    if (!this.trajectoryAssist.shouldShowGuide) {
+      this.trajectoryGuide.hide();
+    }
+    this.updateAssistControls();
+  };
+
+  private updateAssistControls(): void {
+    this.updateAssistButton(this.visualLockButton, 'Visual lock', this.visualLockEnabled, false);
+    this.updateAssistButton(
+      this.slowMotionButton,
+      'Slow motion',
+      this.trajectoryAssist.isSlowMotionEnabled,
+      false
+    );
+    this.updateAssistButton(
+      this.landingGuideButton,
+      'Landing guide',
+      this.trajectoryAssist.isLandingGuideEnabled,
+      !this.trajectoryAssist.isSlowMotionEnabled
+    );
+  }
+
+  private updateAssistButton(
+    button: HTMLButtonElement,
+    label: string,
+    enabled: boolean,
+    disabled: boolean
+  ): void {
+    button.textContent = `${label}: ${enabled ? 'ON' : 'OFF'}`;
+    button.setAttribute('aria-pressed', String(enabled));
+    button.disabled = disabled;
+  }
+
+  private updateTrajectoryAssistConfig(): void {
+    this.trajectoryAssistConfig.slowMotionScale = this.debugPanel.params.slowMotionScale;
+    this.trajectoryAssistConfig.receivingRadius = this.debugPanel.params.trajectoryAssistRadius;
+    this.trajectoryAssistConfig.maxFutureSeconds = this.debugPanel.params.trajectoryAssistTime;
+  }
+
+  private clearTrajectoryAssist(): void {
+    this.trajectoryAssist.clear();
+    this.trajectoryGuide.hide();
   }
 
   private updatePlatformControl(mouseX: number, mouseY: number, wheelDelta: number): void {
@@ -599,7 +742,7 @@ export class SceneApp {
     this.receiveLookTarget.lookAt(this.ball.position);
     this.camera.quaternion.slerp(
       this.receiveLookTarget.quaternion,
-      1 - Math.exp(-CAMERA_TRACK_SPEED * deltaSeconds)
+      1 - (1 - this.debugPanel.params.visualLockStrength) ** (deltaSeconds * 60)
     );
   }
 

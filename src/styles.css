@@ -159,7 +159,7 @@ input {
 .adjust-target-button {
   position: absolute;
   right: 16px;
-  bottom: 84px;
+  bottom: 224px;
   z-index: 10;
   min-width: 112px;
   padding: 8px 12px;
