@@ -340,7 +340,7 @@ input {
     right: 12px;
     bottom: auto;
     width: auto;
-    max-height: 30vh;
+    max-height: min(30vh, max(0px, calc(82vh - 168px)));
     overflow-y: auto;
   }
 
@@ -359,5 +359,15 @@ input {
     width: min(180px, calc(100vw - 24px));
     max-height: 124px;
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 700px) and (max-height: 320px) {
+  .pointer-hint {
+    display: none;
+  }
+
+  .assessment-panel {
+    max-height: calc(100vh - 160px);
   }
 }
