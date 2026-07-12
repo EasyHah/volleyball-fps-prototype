@@ -1,0 +1,92 @@
+import { describe, expect, test } from 'vitest';
+
+import { TrajectoryAssistController } from './TrajectoryAssistController';
+import type { TrajectoryPrediction } from './TrajectoryPredictor';
+
+const prediction = (samples: TrajectoryPrediction['samples']): TrajectoryPrediction => ({ samples });
+const trayCenter = { x: 0, y: 0, z: 0 };
+
+describe('TrajectoryAssistController', () => {
+  test('activates when a segment enters the receiving sphere without inflating its radius', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(true);
+    expect(controller.effectiveTimeScale).toBe(0.35);
+    expect(controller.shouldShowGuide).toBe(true);
+  });
+
+  test('does not activate for a path outside the exact receiving radius', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 1.01, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 1.01, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+  });
+
+  test('does not activate for an otherwise intersecting path after the future horizon', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.update(prediction([
+      { timeSeconds: 1.6, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 2, position: { x: 2, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(false);
+  });
+
+  test('latches after activation even when later predictions miss', () => {
+    const controller = new TrajectoryAssistController();
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 2, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 2, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(true);
+  });
+
+  test('preserves the guide preference while parent slow motion is disabled and clears terminal state', () => {
+    const controller = new TrajectoryAssistController();
+    controller.setLandingGuideEnabled(false);
+    controller.setSlowMotionEnabled(false);
+
+    expect(controller.shouldShowGuide).toBe(false);
+    controller.setLandingGuideEnabled(true);
+    expect(controller.shouldShowGuide).toBe(false);
+
+    controller.setSlowMotionEnabled(true);
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
+    ]), trayCenter);
+    expect(controller.isActive).toBe(true);
+    expect(controller.shouldShowGuide).toBe(false);
+
+    controller.clear();
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+    expect(controller.shouldShowGuide).toBe(false);
+  });
+
+  test('starts with both preferences enabled and allows the child only while parent is enabled', () => {
+    const controller = new TrajectoryAssistController();
+
+    expect(controller.isSlowMotionEnabled).toBe(true);
+    expect(controller.isLandingGuideEnabled).toBe(true);
+    controller.setLandingGuideEnabled(false);
+    expect(controller.isLandingGuideEnabled).toBe(false);
+  });
+});
