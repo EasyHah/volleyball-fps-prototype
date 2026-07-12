@@ -43,6 +43,33 @@ describe('TrajectoryAssistController', () => {
     expect(controller.isActive).toBe(false);
   });
 
+  test('clips a horizon-straddling segment before checking its receiving-range entry', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.update(prediction([
+      { timeSeconds: 1, position: { x: -4, y: 0, z: 0 } },
+      { timeSeconds: 2, position: { x: 0, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(false);
+  });
+
+  test('rejects an invalid slow-motion scale rather than activating with an unsafe time scale', () => {
+    const controller = new TrajectoryAssistController({
+      slowMotionScale: 0,
+      receivingRadius: 1,
+      maxFutureSeconds: 1.5
+    });
+
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+  });
+
   test('latches after activation even when later predictions miss', () => {
     const controller = new TrajectoryAssistController();
     controller.update(prediction([

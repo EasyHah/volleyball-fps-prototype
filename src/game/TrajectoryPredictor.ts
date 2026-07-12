@@ -80,14 +80,26 @@ class GravityTrajectoryPredictor implements TrajectoryPredictor {
       const previousBottom = previousPosition.y - input.radius;
       const dampingPerStep = input.linearDamping ** (deltaSeconds * 60);
 
+      if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0 || !Number.isFinite(dampingPerStep)) {
+        return EMPTY_PREDICTION;
+      }
+
       velocity.y += input.gravity * deltaSeconds;
       velocity.x *= dampingPerStep;
       velocity.y *= dampingPerStep;
       velocity.z *= dampingPerStep;
+      if (!isFiniteVector3(velocity)) {
+        return EMPTY_PREDICTION;
+      }
+
       position.x += velocity.x * deltaSeconds;
       position.y += velocity.y * deltaSeconds;
       position.z += velocity.z * deltaSeconds;
       timeSeconds += deltaSeconds;
+      if (!isFiniteVector3(position) || !Number.isFinite(timeSeconds)) {
+        return EMPTY_PREDICTION;
+      }
+
       samples.push({ timeSeconds, position: cloneVector3(position) });
 
       const currentBottom = position.y - input.radius;

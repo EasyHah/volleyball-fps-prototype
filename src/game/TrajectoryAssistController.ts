@@ -60,7 +60,7 @@ export class TrajectoryAssistController {
   }
 
   get effectiveTimeScale(): number {
-    return this.active ? this.config.slowMotionScale : 1;
+    return this.active && this.hasValidSlowMotionScale() ? this.config.slowMotionScale : 1;
   }
 
   get shouldShowGuide(): boolean {
@@ -95,7 +95,8 @@ export class TrajectoryAssistController {
   }
 
   private isValidUpdate(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): boolean {
-    return Number.isFinite(this.config.receivingRadius)
+    return this.hasValidSlowMotionScale()
+      && Number.isFinite(this.config.receivingRadius)
       && this.config.receivingRadius >= 0
       && Number.isFinite(this.config.maxFutureSeconds)
       && this.config.maxFutureSeconds >= 0
@@ -103,6 +104,10 @@ export class TrajectoryAssistController {
       && prediction.samples.every((sample) => (
         Number.isFinite(sample.timeSeconds) && isFiniteVector3(sample.position)
       ));
+  }
+
+  private hasValidSlowMotionScale(): boolean {
+    return Number.isFinite(this.config.slowMotionScale) && this.config.slowMotionScale > 0;
   }
 
   private entersReceivingRange(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): boolean {

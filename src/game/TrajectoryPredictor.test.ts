@@ -83,4 +83,31 @@ describe('createGravityTrajectoryPredictor', () => {
     expect(predictor.predict({ ...baseInput(), sampleIntervalSeconds: Infinity })).toEqual({ samples: [] });
     expect(predictor.predict({ ...baseInput(), maxSamples: 1.5 })).toEqual({ samples: [] });
   });
+
+  test('aborts rather than returning partial samples when integration overflows', () => {
+    const prediction = createGravityTrajectoryPredictor().predict({
+      ...baseInput(),
+      velocity: { x: Number.MAX_VALUE, y: 0, z: 0 },
+      gravity: 0,
+      linearDamping: 1,
+      sampleIntervalSeconds: 2,
+      maxTimeSeconds: 4,
+      maxSamples: 3
+    });
+
+    expect(prediction).toEqual({ samples: [] });
+  });
+
+  test('does not report a ground crossing when starting at ground level while descending', () => {
+    const prediction = createGravityTrajectoryPredictor().predict({
+      ...baseInput(),
+      position: { x: 0, y: 0.1, z: 0 },
+      velocity: { x: 0, y: -1, z: 0 },
+      gravity: 0,
+      linearDamping: 1,
+      maxSamples: 2
+    });
+
+    expect(prediction.groundLanding).toBeUndefined();
+  });
 });
