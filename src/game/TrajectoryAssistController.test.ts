@@ -116,4 +116,23 @@ describe('TrajectoryAssistController', () => {
     controller.setLandingGuideEnabled(false);
     expect(controller.isLandingGuideEnabled).toBe(false);
   });
+
+  test('does not reactivate after the ball ends until a new ball starts', () => {
+    const controller = new TrajectoryAssistController();
+    const incoming = prediction([
+      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
+    ]);
+
+    controller.update(incoming, trayCenter);
+    expect(controller.isActive).toBe(true);
+
+    controller.endBall();
+    controller.update(incoming, trayCenter);
+    expect(controller.isActive).toBe(false);
+
+    controller.startBall();
+    controller.update(incoming, trayCenter);
+    expect(controller.isActive).toBe(true);
+  });
 });

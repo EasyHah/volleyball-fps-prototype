@@ -15,7 +15,7 @@ export const DEFAULT_PARAMS: TunableParams = {
   serveSpeed: 8.5,
   slowMotionScale: 0.35,
   trajectoryAssistRadius: 1,
-  trajectoryAssistTime: 1.5,
+  trajectoryAssistTime: 0.5,
   trajectorySampleInterval: 1 / 30
 };
 

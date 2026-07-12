@@ -306,7 +306,7 @@ export class SceneApp {
     this.input.setGameplayInputEnabled(!selectingTarget);
     if (input.pointerLockExited) {
       this.stopActiveBall();
-      this.clearTrajectoryAssist();
+      this.endTrajectoryAssistForBall();
     }
 
     if (selectingTarget) {
@@ -398,7 +398,7 @@ export class SceneApp {
     } else if (input.servePressed) {
       const trayOrigin = this.arms.getSurface().origin;
       if (this.ball.serve(this.debugPanel.params.serveSpeed, trayOrigin)) {
-        this.clearTrajectoryAssist();
+        this.startTrajectoryAssistForBall();
         this.trainingRound.startServe();
         this.showAssessmentStatus('Awaiting landing');
         this.lastPlatformContact = null;
@@ -428,7 +428,7 @@ export class SceneApp {
           this.showAssessment(result);
         }
         this.ball.markDead();
-        this.clearTrajectoryAssist();
+        this.endTrajectoryAssistForBall();
       } else {
         this.resolveCollision(receiveAssistActive);
       }
@@ -502,7 +502,7 @@ export class SceneApp {
 
     this.lastPlatformContact = this.normalizePlatformContact(result.contactPoint, this.arms.getSurface());
     this.ball.applyCollision(result.outgoingVelocity, result.penetrationCorrection);
-    this.clearTrajectoryAssist();
+    this.endTrajectoryAssistForBall();
     this.arms.flashHit();
     this.lastHitState = {
       lastHit: true,
@@ -528,7 +528,7 @@ export class SceneApp {
     }
 
     this.ball.markDead();
-    this.clearTrajectoryAssist();
+    this.endTrajectoryAssistForBall();
     this.showAssessmentStatus('Ball stopped');
     this.lastHitState = {
       lastHit: false,
@@ -540,7 +540,7 @@ export class SceneApp {
 
   private readonly enterTargetSelection = (): void => {
     this.stopActiveBall();
-    this.clearTrajectoryAssist();
+    this.endTrajectoryAssistForBall();
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
@@ -710,8 +710,13 @@ export class SceneApp {
     this.trajectoryAssistConfig.maxFutureSeconds = this.debugPanel.params.trajectoryAssistTime;
   }
 
-  private clearTrajectoryAssist(): void {
-    this.trajectoryAssist.clear();
+  private startTrajectoryAssistForBall(): void {
+    this.trajectoryAssist.startBall();
+    this.trajectoryGuide.hide();
+  }
+
+  private endTrajectoryAssistForBall(): void {
+    this.trajectoryAssist.endBall();
     this.trajectoryGuide.hide();
   }
 

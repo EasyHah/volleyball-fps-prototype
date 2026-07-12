@@ -42,6 +42,7 @@ const isFiniteVector3 = (value: TrajectoryVector3): boolean => (
 
 export class TrajectoryAssistController {
   private active = false;
+  private ballEnded = false;
   private slowMotionEnabled = true;
   private landingGuideEnabled = true;
 
@@ -68,7 +69,7 @@ export class TrajectoryAssistController {
   }
 
   update(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): void {
-    if (this.active || !this.slowMotionEnabled || !this.isValidUpdate(prediction, trayCenter)) {
+    if (this.active || this.ballEnded || !this.slowMotionEnabled || !this.isValidUpdate(prediction, trayCenter)) {
       return;
     }
 
@@ -91,6 +92,16 @@ export class TrajectoryAssistController {
   }
 
   clear(): void {
+    this.active = false;
+  }
+
+  startBall(): void {
+    this.ballEnded = false;
+    this.active = false;
+  }
+
+  endBall(): void {
+    this.ballEnded = true;
     this.active = false;
   }
 
