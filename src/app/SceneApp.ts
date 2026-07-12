@@ -117,7 +117,7 @@ export class SceneApp {
 
     this.pointerHint = document.createElement('div');
     this.pointerHint.className = 'pointer-hint';
-    this.pointerHint.textContent = 'Click to lock pointer. WASD move, mouse look, hold LMB to bring arms together, Space serve.';
+    this.pointerHint.textContent = 'Click to lock pointer. WASD move, mouse look, hold LMB to bring arms together, Space serve, T adjust target.';
 
     this.adjustTargetButton = document.createElement('button');
     this.adjustTargetButton.className = 'adjust-target-button';
@@ -197,6 +197,7 @@ export class SceneApp {
     this.debugPanel.dispose();
     disposeObjectTree(this.environment);
     disposeObjectTree(this.arms.group);
+    disposeObjectTree(this.targetZone.group);
     this.renderer.dispose();
     this.ballMesh.geometry.dispose();
     this.ballMesh.material.dispose();
@@ -330,7 +331,9 @@ export class SceneApp {
       );
     }
 
-    if (input.stopServePressed) {
+    if (input.adjustTargetPressed) {
+      this.enterTargetSelection();
+    } else if (input.stopServePressed) {
       this.stopActiveBall();
     } else if (input.servePressed) {
       const trayOrigin = this.arms.getSurface().origin;

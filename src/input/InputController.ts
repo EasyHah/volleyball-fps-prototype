@@ -7,6 +7,7 @@ export interface InputSnapshot {
   platformReady: boolean;
   servePressed: boolean;
   stopServePressed: boolean;
+  adjustTargetPressed: boolean;
   pointerLocked: boolean;
   pointerLockExited: boolean;
 }
@@ -20,6 +21,7 @@ export class InputController {
   private wheelDelta = 0;
   private serveQueued = false;
   private stopServeQueued = false;
+  private adjustTargetQueued = false;
   private pointerLocked = false;
   private pointerLockExited = false;
   private pointerLockEnabled = true;
@@ -62,6 +64,7 @@ export class InputController {
       platformReady: this.leftMouseDown && this.pointerLocked,
       servePressed: this.serveQueued,
       stopServePressed: this.stopServeQueued,
+      adjustTargetPressed: this.adjustTargetQueued,
       pointerLocked: this.pointerLocked,
       pointerLockExited: this.pointerLockExited
     };
@@ -70,6 +73,7 @@ export class InputController {
     this.wheelDelta = 0;
     this.serveQueued = false;
     this.stopServeQueued = false;
+    this.adjustTargetQueued = false;
     this.pointerLockExited = false;
 
     return snapshot;
@@ -101,6 +105,7 @@ export class InputController {
       this.wheelDelta = 0;
       this.serveQueued = false;
       this.stopServeQueued = false;
+      this.adjustTargetQueued = false;
       this.leftMouseDown = false;
     }
   }
@@ -150,12 +155,19 @@ export class InputController {
 
     if (event.code === 'Space') {
       event.preventDefault();
-      this.serveQueued = true;
+      if (!event.repeat) {
+        this.serveQueued = true;
+      }
       return;
     }
 
     if (event.code === 'Escape') {
       this.stopServeQueued = true;
+      return;
+    }
+
+    if (event.code === 'KeyT' && !event.repeat) {
+      this.adjustTargetQueued = true;
       return;
     }
 

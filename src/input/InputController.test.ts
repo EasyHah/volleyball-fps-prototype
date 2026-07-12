@@ -24,10 +24,13 @@ const createInputTargets = (): { document: FakeDocument; element: FakeElement } 
   return { document: fakeDocument, element: fakeElement };
 };
 
-const createKeyboardEvent = (type: 'keydown' | 'keyup', code: string): KeyboardEvent => {
+const createKeyboardEvent = (type: 'keydown' | 'keyup', code: string, repeat = false): KeyboardEvent => {
   const event = new Event(type, { bubbles: true, cancelable: true }) as KeyboardEvent;
 
-  Object.defineProperty(event, 'code', { value: code });
+  Object.defineProperties(event, {
+    code: { value: code },
+    repeat: { value: repeat }
+  });
 
   return event;
 };
@@ -59,8 +62,8 @@ const createWheelEvent = (deltaY: number): WheelEvent => {
   return event;
 };
 
-const dispatchKeyboard = (target: EventTarget, type: 'keydown' | 'keyup', code: string): KeyboardEvent => {
-  const event = createKeyboardEvent(type, code);
+const dispatchKeyboard = (target: EventTarget, type: 'keydown' | 'keyup', code: string, repeat = false): KeyboardEvent => {
+  const event = createKeyboardEvent(type, code, repeat);
 
   target.dispatchEvent(event);
 
@@ -114,6 +117,19 @@ describe('InputController', () => {
     controller.dispose();
   });
 
+  test('ignores repeated Space keydown events until the player presses again', () => {
+    const targets = createInputTargets();
+    const controller = new InputController(
+      targets.element as unknown as HTMLElement,
+      targets.document as unknown as Document
+    );
+
+    dispatchKeyboard(targets.document, 'keydown', 'Space', true);
+
+    expect(controller.consumeSnapshot().servePressed).toBe(false);
+    controller.dispose();
+  });
+
   test('queues Escape as a one-shot stop request without preventing default', () => {
     const targets = createInputTargets();
     const controller = new InputController(
@@ -126,6 +142,21 @@ describe('InputController', () => {
     expect(event.defaultPrevented).toBe(false);
     expect(controller.consumeSnapshot().stopServePressed).toBe(true);
     expect(controller.consumeSnapshot().stopServePressed).toBe(false);
+    controller.dispose();
+  });
+
+  test('queues T as a one-shot target adjustment request while pointer locked', () => {
+    const targets = createInputTargets();
+    const controller = new InputController(
+      targets.element as unknown as HTMLElement,
+      targets.document as unknown as Document
+    );
+
+    targets.element.requestPointerLock();
+    dispatchKeyboard(targets.document, 'keydown', 'KeyT');
+
+    expect(controller.consumeSnapshot().adjustTargetPressed).toBe(true);
+    expect(controller.consumeSnapshot().adjustTargetPressed).toBe(false);
     controller.dispose();
   });
 
