@@ -156,7 +156,7 @@ input {
   backdrop-filter: blur(10px);
 }
 
-.stop-serve-button {
+.adjust-target-button {
   position: absolute;
   right: 16px;
   bottom: 84px;
@@ -165,21 +165,132 @@ input {
   padding: 8px 12px;
   color: #f8fafc;
   cursor: pointer;
-  background: rgba(110, 25, 35, 0.82);
-  border: 1px solid rgba(255, 210, 214, 0.35);
+  background: rgba(20, 105, 125, 0.88);
+  border: 1px solid rgba(180, 235, 244, 0.42);
   border-radius: 8px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
 }
 
-.stop-serve-button:hover,
-.stop-serve-button:focus-visible {
-  background: rgba(150, 33, 46, 0.92);
+.adjust-target-button:hover,
+.adjust-target-button:focus-visible {
+  background: rgba(28, 133, 156, 0.96);
   outline: 2px solid rgba(248, 250, 252, 0.82);
   outline-offset: 2px;
+}
+
+.assessment-panel {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  width: min(280px, calc(100vw - 32px));
+  padding: 14px 16px;
+  color: #f8fafc;
+  background: rgba(7, 12, 20, 0.8);
+  border: 1px solid rgba(137, 220, 235, 0.38);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+}
+
+.assessment-panel h2,
+.assessment-panel p,
+.assessment-panel ul {
+  margin: 0;
+}
+
+.assessment-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 8px 0 12px !important;
+}
+
+.assessment-total strong {
+  color: #7ee9f8;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.assessment-total span {
+  font-size: 1.45rem;
+  font-weight: 800;
+}
+
+.assessment-panel ul {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  list-style: none;
+  color: #d9e3ef;
+  font-size: 0.82rem;
+}
+
+.assessment-panel li {
+  display: flex;
+  justify-content: space-between;
+}
+
+.target-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 9, 17, 0.62);
+  pointer-events: auto;
+}
+
+.target-confirm-backdrop[hidden] {
+  display: none;
+}
+
+.target-confirm-dialog {
+  width: min(360px, 100%);
+  padding: 20px;
+  color: #f8fafc;
+  background: #122333;
+  border: 1px solid rgba(137, 220, 235, 0.42);
+  border-radius: 12px;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.42);
+}
+
+.target-confirm-dialog h2,
+.target-confirm-dialog p {
+  margin: 0;
+}
+
+.target-confirm-dialog p {
+  margin-top: 8px;
+  color: #c7d7e5;
+  line-height: 1.45;
+}
+
+.target-confirm-dialog button {
+  margin-top: 16px;
+  margin-right: 8px;
+  padding: 8px 12px;
+  color: #f8fafc;
+  cursor: pointer;
+  background: #176f84;
+  border: 1px solid rgba(180, 235, 244, 0.42);
+  border-radius: 6px;
+}
+
+.target-confirm-dialog button + button {
+  background: transparent;
 }
 
 @media (max-width: 700px) {
   .hud {
     display: none;
+  }
+
+  .assessment-panel {
+    top: auto;
+    right: 12px;
+    bottom: 142px;
+    width: min(300px, calc(100vw - 24px));
   }
 }

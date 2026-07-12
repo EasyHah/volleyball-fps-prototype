@@ -190,6 +190,25 @@ describe('InputController', () => {
     controller.dispose();
   });
 
+  test('reports a pointer lock exit once after a true-to-false transition', () => {
+    const targets = createInputTargets();
+    const controller = new InputController(
+      targets.element as unknown as HTMLElement,
+      targets.document as unknown as Document
+    );
+
+    targets.element.requestPointerLock();
+    expect(controller.consumeSnapshot().pointerLockExited).toBe(false);
+
+    targets.document.pointerLockElement = null;
+    targets.document.dispatchEvent(new Event('pointerlockchange'));
+
+    expect(controller.consumeSnapshot().pointerLockExited).toBe(true);
+    expect(controller.consumeSnapshot().pointerLockExited).toBe(false);
+
+    controller.dispose();
+  });
+
   test('applyLook clamps camera pitch', () => {
     const targets = createInputTargets();
     const controller = new InputController(

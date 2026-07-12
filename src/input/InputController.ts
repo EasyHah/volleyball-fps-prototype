@@ -8,6 +8,7 @@ export interface InputSnapshot {
   servePressed: boolean;
   stopServePressed: boolean;
   pointerLocked: boolean;
+  pointerLockExited: boolean;
 }
 
 const MIN_PITCH = -1.1;
@@ -20,6 +21,9 @@ export class InputController {
   private serveQueued = false;
   private stopServeQueued = false;
   private pointerLocked = false;
+  private pointerLockExited = false;
+  private pointerLockEnabled = true;
+  private gameplayInputEnabled = true;
   private leftMouseDown = false;
 
   constructor(
@@ -58,13 +62,15 @@ export class InputController {
       platformReady: this.leftMouseDown && this.pointerLocked,
       servePressed: this.serveQueued,
       stopServePressed: this.stopServeQueued,
-      pointerLocked: this.pointerLocked
+      pointerLocked: this.pointerLocked,
+      pointerLockExited: this.pointerLockExited
     };
 
     this.lookDelta.set(0, 0);
     this.wheelDelta = 0;
     this.serveQueued = false;
     this.stopServeQueued = false;
+    this.pointerLockExited = false;
 
     return snapshot;
   }
@@ -81,6 +87,22 @@ export class InputController {
       Math.max(MIN_PITCH, target.rotation.x - lookDelta.y * sensitivity)
     );
     target.rotation.z = 0;
+  }
+
+  setPointerLockEnabled(enabled: boolean): void {
+    this.pointerLockEnabled = enabled;
+  }
+
+  setGameplayInputEnabled(enabled: boolean): void {
+    this.gameplayInputEnabled = enabled;
+    if (!enabled) {
+      this.pressedKeys.clear();
+      this.lookDelta.set(0, 0);
+      this.wheelDelta = 0;
+      this.serveQueued = false;
+      this.stopServeQueued = false;
+      this.leftMouseDown = false;
+    }
   }
 
   dispose(): void {
@@ -102,7 +124,7 @@ export class InputController {
   }
 
   private readonly handleClick = (): void => {
-    if (this.ownerDocument.pointerLockElement !== this.element) {
+    if (this.pointerLockEnabled && this.ownerDocument.pointerLockElement !== this.element) {
       void this.element.requestPointerLock()?.catch(() => {
         this.pointerLocked = false;
       });
@@ -110,18 +132,22 @@ export class InputController {
   };
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
-    if (event.button === 0) {
+    if (this.gameplayInputEnabled && event.button === 0) {
       this.leftMouseDown = true;
     }
   };
 
   private readonly handleMouseUp = (event: MouseEvent): void => {
-    if (event.button === 0) {
+    if (this.gameplayInputEnabled && event.button === 0) {
       this.leftMouseDown = false;
     }
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (!this.gameplayInputEnabled) {
+      return;
+    }
+
     if (event.code === 'Space') {
       event.preventDefault();
       this.serveQueued = true;
@@ -137,11 +163,15 @@ export class InputController {
   };
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    if (!this.gameplayInputEnabled) {
+      return;
+    }
+
     this.pressedKeys.delete(event.code);
   };
 
   private readonly handleMouseMove = (event: MouseEvent): void => {
-    if (!this.pointerLocked) {
+    if (!this.gameplayInputEnabled || !this.pointerLocked) {
       return;
     }
 
@@ -150,7 +180,7 @@ export class InputController {
   };
 
   private readonly handleWheel = (event: WheelEvent): void => {
-    if (!this.pointerLocked) {
+    if (!this.gameplayInputEnabled || !this.pointerLocked) {
       return;
     }
 
@@ -159,7 +189,9 @@ export class InputController {
   };
 
   private readonly handlePointerLockChange = (): void => {
+    const wasPointerLocked = this.pointerLocked;
     this.pointerLocked = this.ownerDocument.pointerLockElement === this.element;
+    this.pointerLockExited ||= wasPointerLocked && !this.pointerLocked;
     if (!this.pointerLocked) {
       this.leftMouseDown = false;
     }

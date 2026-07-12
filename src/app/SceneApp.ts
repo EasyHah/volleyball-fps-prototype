@@ -7,18 +7,25 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  Plane,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SphereGeometry,
+  Vector2,
   Vector3,
   WebGLRenderer
 } from 'three';
 
 import { DebugPanel } from '../debug/DebugPanel';
 import { applyLateralReceiveAssist } from '../game/lateralReceiveAssist';
+import { findFloorLanding } from '../game/floorLanding';
 import { isReceiveAssistActive } from '../game/receiveAssistGate';
+import { passingTrainingConfig } from '../game/passingTrainingConfig';
 import { shouldResetPlatformOnRelease } from '../game/platformReleaseReset';
 import { ReceiveModeController } from '../game/ReceiveModeController';
+import { TargetSelectionController } from '../game/TargetSelectionController';
+import { TrainingRound } from '../game/TrainingRound';
 import { createReceiveTargetVelocity } from '../game/returnVelocity';
 import { InputController } from '../input/InputController';
 import { createPlayerForward, safeNormalize } from '../math/vector';
@@ -31,19 +38,21 @@ import {
 } from '../player/ArmContactSurface';
 import { createCourtEnvironment } from '../scene/CourtEnvironment';
 import { disposeObjectTree } from '../scene/disposeObjectTree';
+import { TargetZone } from '../scene/TargetZone';
+import type { AssessmentResult, NormalizedContact } from '../game/TrainingAssessment';
 import type { DebugState } from '../types/contact';
 
 const CAMERA_HEIGHT = 1.55;
 const MOVE_SPEED = 3.2;
 const MAX_DELTA_SECONDS = 1 / 30;
-const FALL_RESET_Y = -1.5;
-const FAR_RESET_DISTANCE = 13;
 const PLATFORM_LOOK_SENSITIVITY = 0.0022;
 const PLATFORM_WHEEL_SENSITIVITY = 0.002;
 const PLATFORM_MAX_LATERAL_OFFSET = 0.42;
 const PLATFORM_MAX_VERTICAL_OFFSET = 0.34;
 const PLATFORM_MAX_ANGLE = 0.42;
 const CAMERA_TRACK_SPEED = 0.45;
+const TOP_DOWN_CAMERA_POSITION = new Vector3(0, 16, -4);
+const COURT_CENTER = new Vector3(0, 0, -4);
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -52,7 +61,11 @@ export class SceneApp {
   private readonly canvas: HTMLCanvasElement;
   private readonly reticle: HTMLElement;
   private readonly pointerHint: HTMLElement;
-  private readonly stopServeButton: HTMLButtonElement;
+  private readonly adjustTargetButton: HTMLButtonElement;
+  private readonly assessmentPanel: HTMLElement;
+  private readonly targetConfirmBackdrop: HTMLElement;
+  private readonly targetConfirmButton: HTMLButtonElement;
+  private readonly targetCancelButton: HTMLButtonElement;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(72, 1, 0.01, 100);
   private readonly renderer: WebGLRenderer;
@@ -64,11 +77,26 @@ export class SceneApp {
   private readonly platformControl: PlatformControl = { ...DEFAULT_PLATFORM_CONTROL };
   private readonly environment = createCourtEnvironment();
   private readonly ball = new BallPhysics();
+  private readonly targetZone = new TargetZone(passingTrainingConfig);
+  private readonly targetSelection = new TargetSelectionController(
+    passingTrainingConfig,
+    passingTrainingConfig.defaultTarget
+  );
+  private readonly trainingRound = new TrainingRound(
+    passingTrainingConfig,
+    passingTrainingConfig.defaultTarget
+  );
+  private readonly raycaster = new Raycaster();
+  private readonly pointer = new Vector2();
+  private readonly groundPlane = new Plane(new Vector3(0, 1, 0), 0);
   private readonly ballMesh: Mesh<SphereGeometry, MeshStandardMaterial>;
   private readonly ballRingMesh: Mesh<SphereGeometry, MeshBasicMaterial>;
   private readonly debugPanel: DebugPanel;
   private animationFrameId = 0;
   private wasPlatformReady = false;
+  private lastPlatformContact: NormalizedContact | null = null;
+  private readonly firstPersonPosition = new Vector3();
+  private readonly firstPersonQuaternion = this.camera.quaternion.clone();
   private lastHitState: Pick<DebugState, 'lastHit' | 'incidenceAngleDeg' | 'outgoingSpeed' | 'contactPoint'> = {
     lastHit: false,
     incidenceAngleDeg: null,
@@ -91,13 +119,49 @@ export class SceneApp {
     this.pointerHint.className = 'pointer-hint';
     this.pointerHint.textContent = 'Click to lock pointer. WASD move, mouse look, hold LMB to bring arms together, Space serve.';
 
-    this.stopServeButton = document.createElement('button');
-    this.stopServeButton.className = 'stop-serve-button';
-    this.stopServeButton.type = 'button';
-    this.stopServeButton.textContent = 'Stop serve';
-    this.stopServeButton.addEventListener('click', this.stopServe);
+    this.adjustTargetButton = document.createElement('button');
+    this.adjustTargetButton.className = 'adjust-target-button';
+    this.adjustTargetButton.type = 'button';
+    this.adjustTargetButton.textContent = 'Adjust target';
+    this.adjustTargetButton.addEventListener('click', this.enterTargetSelection);
 
-    this.shell.append(this.canvas, this.reticle, this.stopServeButton, this.pointerHint);
+    this.assessmentPanel = document.createElement('section');
+    this.assessmentPanel.className = 'assessment-panel';
+    this.assessmentPanel.hidden = true;
+
+    this.targetConfirmBackdrop = document.createElement('div');
+    this.targetConfirmBackdrop.className = 'target-confirm-backdrop';
+    this.targetConfirmBackdrop.hidden = true;
+    this.targetConfirmBackdrop.setAttribute('role', 'presentation');
+    const targetConfirmDialog = document.createElement('section');
+    targetConfirmDialog.className = 'target-confirm-dialog';
+    targetConfirmDialog.setAttribute('role', 'dialog');
+    targetConfirmDialog.setAttribute('aria-modal', 'true');
+    targetConfirmDialog.setAttribute('aria-labelledby', 'target-confirm-title');
+    const title = document.createElement('h2');
+    title.id = 'target-confirm-title';
+    title.textContent = 'Use this target?';
+    const description = document.createElement('p');
+    description.textContent = 'Confirm to save the highlighted landing target.';
+    this.targetConfirmButton = document.createElement('button');
+    this.targetConfirmButton.type = 'button';
+    this.targetConfirmButton.textContent = 'Confirm';
+    this.targetCancelButton = document.createElement('button');
+    this.targetCancelButton.type = 'button';
+    this.targetCancelButton.textContent = 'Cancel';
+    this.targetConfirmButton.addEventListener('click', this.confirmTargetSelection);
+    this.targetCancelButton.addEventListener('click', this.cancelTargetSelection);
+    targetConfirmDialog.append(title, description, this.targetConfirmButton, this.targetCancelButton);
+    this.targetConfirmBackdrop.append(targetConfirmDialog);
+
+    this.shell.append(
+      this.canvas,
+      this.reticle,
+      this.adjustTargetButton,
+      this.pointerHint,
+      this.assessmentPanel,
+      this.targetConfirmBackdrop
+    );
     this.parent.replaceChildren(this.shell);
 
     this.renderer = new WebGLRenderer({
@@ -107,6 +171,7 @@ export class SceneApp {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.input = new InputController(this.canvas);
+    this.canvas.addEventListener('click', this.handleTargetCanvasClick);
     this.debugPanel = new DebugPanel(this.shell);
     this.ballMesh = this.createBallMesh();
     this.ballRingMesh = this.createBallRingMesh();
@@ -118,14 +183,16 @@ export class SceneApp {
 
   start(): void {
     this.clock.start();
-    this.ball.serve(this.debugPanel.params.serveSpeed);
     this.animationFrameId = window.requestAnimationFrame(this.tick);
   }
 
   dispose(): void {
     window.cancelAnimationFrame(this.animationFrameId);
     window.removeEventListener('resize', this.handleResize);
-    this.stopServeButton.removeEventListener('click', this.stopServe);
+    this.adjustTargetButton.removeEventListener('click', this.enterTargetSelection);
+    this.canvas.removeEventListener('click', this.handleTargetCanvasClick);
+    this.targetConfirmButton.removeEventListener('click', this.confirmTargetSelection);
+    this.targetCancelButton.removeEventListener('click', this.cancelTargetSelection);
     this.input.dispose();
     this.debugPanel.dispose();
     disposeObjectTree(this.environment);
@@ -154,7 +221,8 @@ export class SceneApp {
       sunLight,
       this.environment,
       this.ballMesh,
-      this.ballRingMesh
+      this.ballRingMesh,
+      this.targetZone.group
     );
   }
 
@@ -199,6 +267,27 @@ export class SceneApp {
 
   private update(deltaSeconds: number): void {
     const input = this.input.consumeSnapshot();
+    const selectingTarget = this.targetSelection.state !== 'playing';
+    this.input.setPointerLockEnabled(!selectingTarget);
+    this.input.setGameplayInputEnabled(!selectingTarget);
+    if (input.pointerLockExited) {
+      this.stopActiveBall();
+    }
+
+    if (selectingTarget) {
+      this.reticle.hidden = true;
+      this.pointerHint.hidden = true;
+      this.debugPanel.update({
+        isPlatformReady: false,
+        lastHit: this.lastHitState.lastHit,
+        ballSpeed: this.ball.speed,
+        incidenceAngleDeg: this.lastHitState.incidenceAngleDeg,
+        outgoingSpeed: this.lastHitState.outgoingSpeed,
+        contactPoint: this.lastHitState.contactPoint
+      });
+      return;
+    }
+
     if (shouldResetPlatformOnRelease(this.wasPlatformReady, input.platformReady)) {
       Object.assign(this.platformControl, DEFAULT_PLATFORM_CONTROL);
     }
@@ -242,17 +331,13 @@ export class SceneApp {
     }
 
     if (input.stopServePressed) {
-      this.stopServe();
-    } else if (input.servePressed || (this.ball.isActive && (
-      this.ball.position.y < FALL_RESET_Y
-      || this.ball.position.distanceTo(this.camera.position) > FAR_RESET_DISTANCE
-    ))) {
-      if (this.ball.isActive && !input.servePressed) {
-        this.ball.markDead();
-      }
-
+      this.stopActiveBall();
+    } else if (input.servePressed) {
       const trayOrigin = this.arms.getSurface().origin;
       if (this.ball.serve(this.debugPanel.params.serveSpeed, trayOrigin)) {
+        this.trainingRound.startServe();
+        this.assessmentPanel.hidden = true;
+        this.lastPlatformContact = null;
         this.lastHitState = {
           lastHit: false,
           incidenceAngleDeg: null,
@@ -264,7 +349,24 @@ export class SceneApp {
 
     if (this.ball.isActive) {
       this.ball.integrate(deltaSeconds, this.debugPanel.params);
-      this.resolveCollision(receiveAssistActive);
+      const landing = findFloorLanding(
+        this.ball.previousPosition,
+        this.ball.position,
+        this.ball.radius
+      );
+      if (landing !== null) {
+        const result = this.trainingRound.settle({
+          landing,
+          landingVelocity: this.ball.velocity,
+          platformContact: this.lastPlatformContact
+        });
+        if (result !== null) {
+          this.showAssessment(result);
+        }
+        this.ball.markDead();
+      } else {
+        this.resolveCollision(receiveAssistActive);
+      }
       this.ballMesh.position.copy(this.ball.position);
       this.ballRingMesh.position.copy(this.ball.position);
       this.ballRingMesh.rotation.x += deltaSeconds * 3.1;
@@ -273,6 +375,7 @@ export class SceneApp {
     this.ballMesh.visible = this.ball.isActive;
     this.ballRingMesh.visible = this.ball.isActive;
     this.pointerHint.hidden = input.pointerLocked;
+    this.reticle.hidden = false;
     this.debugPanel.update({
       isPlatformReady: this.arms.isReady,
       lastHit: this.lastHitState.lastHit,
@@ -332,6 +435,7 @@ export class SceneApp {
       return;
     }
 
+    this.lastPlatformContact = this.normalizePlatformContact(result.contactPoint, this.arms.getSurface());
     this.ball.applyCollision(result.outgoingVelocity, result.penetrationCorrection);
     this.arms.flashHit();
     this.lastHitState = {
@@ -352,7 +456,7 @@ export class SceneApp {
       .multiplyScalar(Math.max(1, this.ball.speed) * this.debugPanel.params.bounceStrength);
   }
 
-  private readonly stopServe = (): void => {
+  private readonly stopActiveBall = (): void => {
     if (!this.ball.isActive) {
       return;
     }
@@ -365,6 +469,104 @@ export class SceneApp {
       contactPoint: null
     };
   };
+
+  private readonly enterTargetSelection = (): void => {
+    this.stopActiveBall();
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+    if (this.targetSelection.state !== 'playing') {
+      return;
+    }
+
+    this.firstPersonPosition.copy(this.camera.position);
+    this.firstPersonQuaternion.copy(this.camera.quaternion);
+    this.targetSelection.enter();
+    this.targetZone.setTarget(this.targetSelection.target);
+    this.targetConfirmBackdrop.hidden = true;
+    this.input.setPointerLockEnabled(false);
+    this.input.setGameplayInputEnabled(false);
+    this.camera.position.copy(TOP_DOWN_CAMERA_POSITION);
+    this.camera.lookAt(COURT_CENTER);
+  };
+
+  private readonly handleTargetCanvasClick = (event: MouseEvent): void => {
+    if (this.targetSelection.state !== 'selecting') {
+      return;
+    }
+
+    const bounds = this.canvas.getBoundingClientRect();
+    this.pointer.set(
+      (event.clientX - bounds.left) / bounds.width * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, new Vector3());
+    if (hit === null) {
+      return;
+    }
+
+    const candidate = this.targetSelection.select({ x: hit.x, z: hit.z });
+    this.targetZone.setTarget(candidate);
+    if (this.targetSelection.requestConfirmation()) {
+      this.targetConfirmBackdrop.hidden = false;
+      this.targetConfirmButton.focus();
+    }
+  };
+
+  private readonly confirmTargetSelection = (): void => {
+    const target = this.targetSelection.confirm();
+    this.targetZone.setTarget(target);
+    this.trainingRound.setTarget(target);
+    this.targetConfirmBackdrop.hidden = true;
+    this.restoreFirstPersonView();
+  };
+
+  private readonly cancelTargetSelection = (): void => {
+    const target = this.targetSelection.cancel();
+    this.targetZone.setTarget(target);
+    this.targetConfirmBackdrop.hidden = true;
+  };
+
+  private restoreFirstPersonView(): void {
+    this.camera.position.copy(this.firstPersonPosition);
+    this.camera.quaternion.copy(this.firstPersonQuaternion);
+    this.input.setPointerLockEnabled(true);
+    this.input.setGameplayInputEnabled(true);
+  }
+
+  private normalizePlatformContact(
+    contactPoint: Vector3 | null,
+    surface: ReturnType<ArmContactSurface['getSurface']>
+  ): NormalizedContact | null {
+    if (contactPoint === null) {
+      return null;
+    }
+
+    const relative = contactPoint.clone().sub(surface.origin);
+    const halfWidth = surface.width / 2;
+    const halfHeight = surface.height / 2;
+    return {
+      x: clamp(relative.dot(surface.right) / halfWidth, -1, 1),
+      y: clamp(relative.dot(surface.up) / halfHeight, -1, 1)
+    };
+  }
+
+  private showAssessment(result: AssessmentResult): void {
+    const componentRows = [
+      ['Landing position', result.components.landing],
+      ['Arrival speed', result.components.speed],
+      ['Descent angle', result.components.descent],
+      ['Platform contact', result.components.contact]
+    ].map(([label, score]) => `<li><span>${label}</span><strong>${Math.round(score as number)}</strong></li>`)
+      .join('');
+    this.assessmentPanel.innerHTML = `
+      <h2>Assessment</h2>
+      <p class="assessment-total"><strong>${result.grade}</strong> <span>${result.total}</span></p>
+      <ul>${componentRows}</ul>
+    `;
+    this.assessmentPanel.hidden = false;
+  }
 
   private updatePlatformControl(mouseX: number, mouseY: number, wheelDelta: number): void {
     this.platformControl.lateralOffset = clamp(
