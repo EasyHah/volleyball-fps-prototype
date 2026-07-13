@@ -22,8 +22,13 @@ import { applyLateralReceiveAssist } from '../game/lateralReceiveAssist';
 import { findFloorLanding } from '../game/floorLanding';
 import { isReceiveAssistActive } from '../game/receiveAssistGate';
 import { passingTrainingConfig } from '../game/passingTrainingConfig';
+import { findPredictedPlatformContact, type PredictedSurfaceSnapshot, type PredictedTrajectorySample } from '../game/PredictedPlatformContact';
+import { predictPureReturn } from '../game/PureReturnPredictor';
 import { shouldResetPlatformOnRelease } from '../game/platformReleaseReset';
 import { ReceiveModeController } from '../game/ReceiveModeController';
+import { createConfiguredServe } from '../game/ConfiguredServe';
+import { ServePresetController } from '../game/ServePresetController';
+import { FIXED_SERVE_PRESETS, RANDOM_PRESET, type ServeSelectionId } from '../game/ServePresets';
 import {
   TrajectoryAssistController,
   type TrajectoryAssistConfig
@@ -64,12 +69,44 @@ const COURT_CENTER = new Vector3(0, 0, -4);
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** Mirrors GravityTrajectoryPredictor's explicit Euler update with velocities for contact prediction. */
+const createVelocityBearingSamples = (
+  prediction: TrajectoryPrediction,
+  initialVelocity: Vector3,
+  gravity: number,
+  linearDamping: number
+): PredictedTrajectorySample[] => {
+  if (prediction.samples.length === 0) {
+    return [];
+  }
+
+  const velocity = initialVelocity.clone();
+  let previousTimeSeconds = prediction.samples[0]!.timeSeconds;
+  return prediction.samples.map((sample, index) => {
+    if (index > 0) {
+      const deltaSeconds = sample.timeSeconds - previousTimeSeconds;
+      velocity.y += gravity * deltaSeconds;
+      velocity.multiplyScalar(linearDamping ** (deltaSeconds * 60));
+      previousTimeSeconds = sample.timeSeconds;
+    }
+    return {
+      timeSeconds: sample.timeSeconds,
+      position: { ...sample.position },
+      velocity: { x: velocity.x, y: velocity.y, z: velocity.z }
+    };
+  });
+};
+
 export class SceneApp {
   private readonly shell: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly reticle: HTMLElement;
   private readonly pointerHint: HTMLElement;
   private readonly adjustTargetButton: HTMLButtonElement;
+  private readonly serveSettings: HTMLElement;
+  private readonly selectedServeLabel: HTMLElement;
+  private readonly activeServeLabel: HTMLElement;
+  private readonly servePresetButtons: HTMLButtonElement[] = [];
   private readonly assessmentPanel: HTMLElement;
   private readonly assistControls: HTMLElement;
   private readonly visualLockButton: HTMLButtonElement;
@@ -89,6 +126,7 @@ export class SceneApp {
   private readonly platformControl: PlatformControl = { ...DEFAULT_PLATFORM_CONTROL };
   private readonly environment = createCourtEnvironment();
   private readonly ball = new BallPhysics();
+  private readonly servePresets = new ServePresetController();
   private readonly trajectoryPredictor = createGravityTrajectoryPredictor();
   private readonly trajectoryAssistConfig: TrajectoryAssistConfig = {
     slowMotionScale: 0.35,
@@ -146,6 +184,30 @@ export class SceneApp {
     this.adjustTargetButton.textContent = 'Adjust target';
     this.adjustTargetButton.addEventListener('click', this.enterTargetSelection);
 
+    this.serveSettings = document.createElement('section');
+    this.serveSettings.className = 'serve-settings';
+    this.serveSettings.setAttribute('aria-label', 'Serve settings');
+    const serveTitle = document.createElement('h2');
+    serveTitle.textContent = 'Serve settings';
+    const serveOptions = document.createElement('div');
+    serveOptions.className = 'serve-options';
+    for (const preset of [...FIXED_SERVE_PRESETS, RANDOM_PRESET]) {
+      const button = document.createElement('button');
+      button.className = 'serve-preset-button';
+      button.type = 'button';
+      button.dataset.presetId = preset.id;
+      button.textContent = preset.displayName;
+      button.addEventListener('click', this.handleServePresetSelection);
+      this.servePresetButtons.push(button);
+      serveOptions.append(button);
+    }
+    this.selectedServeLabel = document.createElement('p');
+    this.selectedServeLabel.className = 'serve-selection-status';
+    this.activeServeLabel = document.createElement('p');
+    this.activeServeLabel.className = 'serve-active-status';
+    this.serveSettings.append(serveTitle, serveOptions, this.selectedServeLabel, this.activeServeLabel);
+    this.updateServeSettings();
+
     this.assessmentPanel = document.createElement('section');
     this.assessmentPanel.className = 'assessment-panel';
     this.showAssessmentStatus('Press Space to serve');
@@ -188,6 +250,7 @@ export class SceneApp {
       this.canvas,
       this.reticle,
       this.adjustTargetButton,
+      this.serveSettings,
       this.pointerHint,
       this.assessmentPanel,
       this.assistControls,
@@ -221,6 +284,9 @@ export class SceneApp {
     window.cancelAnimationFrame(this.animationFrameId);
     window.removeEventListener('resize', this.handleResize);
     this.adjustTargetButton.removeEventListener('click', this.enterTargetSelection);
+    this.servePresetButtons.forEach((button) => {
+      button.removeEventListener('click', this.handleServePresetSelection);
+    });
     this.canvas.removeEventListener('click', this.handleTargetCanvasClick);
     this.targetConfirmButton.removeEventListener('click', this.confirmTargetSelection);
     this.targetCancelButton.removeEventListener('click', this.cancelTargetSelection);
@@ -344,11 +410,6 @@ export class SceneApp {
       });
       this.trajectoryAssist.update(prediction, this.arms.getSurface().origin);
       simulationDeltaSeconds = wallDeltaSeconds * this.trajectoryAssist.effectiveTimeScale;
-      if (this.trajectoryAssist.shouldShowGuide) {
-        this.trajectoryGuide.show(prediction.samples, prediction.groundLanding);
-      } else {
-        this.trajectoryGuide.hide();
-      }
     }
 
     const receiveMode = this.receiveMode.update(
@@ -391,13 +452,18 @@ export class SceneApp {
       this.trackBall(simulationDeltaSeconds);
     }
 
+    this.updateReturnPreview(prediction);
+
     if (input.adjustTargetPressed) {
       this.enterTargetSelection();
     } else if (input.stopServePressed) {
       this.stopActiveBall();
     } else if (input.servePressed) {
-      const trayOrigin = this.arms.getSurface().origin;
-      if (this.ball.serve(this.debugPanel.params.serveSpeed, trayOrigin)) {
+      const configuredServe = this.ball.isActive
+        ? null
+        : createConfiguredServe(this.servePresets.resolveNext(), this.arms.getSurface().origin);
+      if (configuredServe && this.ball.serveState(configuredServe.start, configuredServe.velocity)) {
+        this.updateServeSettings();
         this.startTrajectoryAssistForBall();
         this.trainingRound.startServe();
         this.showAssessmentStatus('Awaiting landing');
@@ -702,6 +768,89 @@ export class SceneApp {
     button.textContent = `${label}: ${enabled ? 'ON' : 'OFF'}`;
     button.setAttribute('aria-pressed', String(enabled));
     button.disabled = disabled;
+  }
+
+  private readonly handleServePresetSelection = (event: Event): void => {
+    const presetId = (event.currentTarget as HTMLButtonElement).dataset.presetId as ServeSelectionId | undefined;
+    if (!presetId) {
+      return;
+    }
+
+    // Choosing a preset only changes policy for the next successful serve.
+    this.servePresets.select(presetId);
+    this.updateServeSettings();
+  };
+
+  private updateServeSettings(): void {
+    const selected = this.servePresets.selectedPresetId;
+    const selectedName = selected === 'random'
+      ? RANDOM_PRESET.displayName
+      : FIXED_SERVE_PRESETS.find((preset) => preset.id === selected)!.displayName;
+    const active = this.servePresets.activePresetId;
+    const activeName = active === null
+      ? 'None'
+      : FIXED_SERVE_PRESETS.find((preset) => preset.id === active)!.displayName;
+
+    this.selectedServeLabel.textContent = `Selected: ${selectedName}`;
+    this.activeServeLabel.textContent = `Active serve: ${activeName}`;
+    this.servePresetButtons.forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.presetId === selected));
+    });
+  }
+
+  private updateReturnPreview(prediction: TrajectoryPrediction | undefined): void {
+    if (!prediction || !this.trajectoryAssist.shouldShowGuide) {
+      this.trajectoryGuide.hide();
+      return;
+    }
+
+    const surface = this.arms.getSurface();
+    if (!surface.active) {
+      this.trajectoryGuide.hide();
+      return;
+    }
+    const contact = findPredictedPlatformContact(
+      createVelocityBearingSamples(
+        prediction,
+        this.ball.velocity,
+        this.debugPanel.params.gravity,
+        this.debugPanel.params.linearDamping
+      ),
+      this.toPredictedSurfaceSnapshot(surface),
+      this.ball.radius
+    );
+    if (!contact) {
+      this.trajectoryGuide.hide();
+      return;
+    }
+
+    const pureReturn = predictPureReturn(contact, this.debugPanel.params.bounceStrength, {
+      radius: this.ball.radius,
+      gravity: this.debugPanel.params.gravity,
+      linearDamping: this.debugPanel.params.linearDamping,
+      sampleIntervalSeconds: this.debugPanel.params.trajectorySampleInterval,
+      maxTimeSeconds: this.debugPanel.params.trajectoryAssistTime,
+      maxSamples: 90
+    }, this.trajectoryPredictor);
+    if (!pureReturn) {
+      this.trajectoryGuide.hide();
+      return;
+    }
+
+    this.trajectoryGuide.show(pureReturn.prediction.samples, pureReturn.prediction.groundLanding);
+  }
+
+  private toPredictedSurfaceSnapshot(
+    surface: ReturnType<ArmContactSurface['getSurface']>
+  ): PredictedSurfaceSnapshot {
+    return {
+      origin: { x: surface.origin.x, y: surface.origin.y, z: surface.origin.z },
+      normal: { x: surface.normal.x, y: surface.normal.y, z: surface.normal.z },
+      right: { x: surface.right.x, y: surface.right.y, z: surface.right.z },
+      up: { x: surface.up.x, y: surface.up.y, z: surface.up.z },
+      width: surface.width,
+      height: surface.height
+    };
   }
 
   private updateTrajectoryAssistConfig(): void {

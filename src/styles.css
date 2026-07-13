@@ -178,6 +178,71 @@ input {
   outline-offset: 2px;
 }
 
+.serve-settings {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  width: min(280px, calc(100vw - 32px));
+  padding: 12px;
+  color: #f8fafc;
+  background: rgba(7, 12, 20, 0.76);
+  border: 1px solid rgba(184, 198, 217, 0.22);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(12px);
+}
+
+.serve-settings h2,
+.serve-settings p {
+  margin: 0;
+}
+
+.serve-settings h2 {
+  font-size: 0.9rem;
+}
+
+.serve-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.serve-preset-button {
+  min-height: 32px;
+  padding: 5px 7px;
+  color: #d9e3ef;
+  cursor: pointer;
+  background: rgba(26, 78, 104, 0.72);
+  border: 1px solid rgba(180, 235, 244, 0.32);
+  border-radius: 6px;
+  font-size: 0.76rem;
+}
+
+.serve-preset-button[aria-pressed="true"] {
+  color: #effdff;
+  background: rgba(20, 126, 105, 0.94);
+  border-color: rgba(150, 247, 211, 0.7);
+}
+
+.serve-preset-button:hover,
+.serve-preset-button:focus-visible {
+  outline: 2px solid rgba(248, 250, 252, 0.82);
+  outline-offset: 2px;
+}
+
+.serve-selection-status,
+.serve-active-status {
+  color: #d9e3ef;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.serve-active-status {
+  color: #9eeff9 !important;
+}
+
 .assist-controls {
   position: absolute;
   right: 16px;
@@ -344,9 +409,26 @@ input {
     overflow-y: auto;
   }
 
+  .serve-settings {
+    top: min(264px, calc(30vh + 24px));
+    right: 12px;
+    bottom: auto;
+    left: 12px;
+    width: auto;
+  }
+
+  .serve-options {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .serve-preset-button {
+    padding: 5px 3px;
+    font-size: clamp(0.62rem, 2.8vw, 0.76rem);
+  }
+
   .pointer-hint {
     right: 12px;
-    bottom: 148px;
+    bottom: 294px;
     left: 12px;
     max-width: none;
     max-height: 18vh;
@@ -362,7 +444,11 @@ input {
   }
 }
 
-@media (max-width: 700px) and (max-height: 320px) {
+@media (max-width: 700px) and (max-height: 660px) {
+  .serve-settings {
+    display: none;
+  }
+
   .pointer-hint {
     display: none;
   }
