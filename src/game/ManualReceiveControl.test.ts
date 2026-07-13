@@ -22,6 +22,14 @@ describe('manual receive control', () => {
     )).toEqual({ horizontalAngle: 0.42, verticalAngle: -0.4 });
   });
 
+  test('supports the narrower full-assist manual angle limit', () => {
+    expect(updateManualReceiveControl(
+      { horizontalAngle: 0, verticalAngle: 0 },
+      { x: 1000, y: -1000 },
+      { sensitivity: 0.0022, maxAngle: 0.12 }
+    )).toEqual({ horizontalAngle: 0.12, verticalAngle: 0.12 });
+  });
+
   test('resets both manual angles', () => {
     expect(resetManualReceiveControl()).toEqual({ horizontalAngle: 0, verticalAngle: 0 });
   });
