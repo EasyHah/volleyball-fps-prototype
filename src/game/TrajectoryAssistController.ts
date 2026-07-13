@@ -4,36 +4,14 @@ export interface TrajectoryAssistConfig {
   slowMotionScale: number;
   receivingRadius: number;
   maxFutureSeconds: number;
+  triggerLeadTime?: number;
 }
 
 const DEFAULT_CONFIG: TrajectoryAssistConfig = {
   slowMotionScale: 0.35,
   receivingRadius: 1,
-  maxFutureSeconds: 1.5
-};
-
-const squaredDistanceToSegment = (
-  point: TrajectoryVector3,
-  start: TrajectoryVector3,
-  end: TrajectoryVector3
-): number => {
-  const segmentX = end.x - start.x;
-  const segmentY = end.y - start.y;
-  const segmentZ = end.z - start.z;
-  const lengthSquared = segmentX ** 2 + segmentY ** 2 + segmentZ ** 2;
-  const startToPointX = point.x - start.x;
-  const startToPointY = point.y - start.y;
-  const startToPointZ = point.z - start.z;
-  const progress = lengthSquared === 0
-    ? 0
-    : Math.min(1, Math.max(0, (
-      startToPointX * segmentX + startToPointY * segmentY + startToPointZ * segmentZ
-    ) / lengthSquared));
-  const nearestX = start.x + segmentX * progress;
-  const nearestY = start.y + segmentY * progress;
-  const nearestZ = start.z + segmentZ * progress;
-
-  return (point.x - nearestX) ** 2 + (point.y - nearestY) ** 2 + (point.z - nearestZ) ** 2;
+  maxFutureSeconds: 1.5,
+  triggerLeadTime: 0.25
 };
 
 const isFiniteVector3 = (value: TrajectoryVector3): boolean => (
@@ -45,6 +23,7 @@ export class TrajectoryAssistController {
   private ballEnded = false;
   private slowMotionEnabled = true;
   private landingGuideEnabled = true;
+  private radiusEntryTime: number | null = null;
 
   constructor(private readonly config: TrajectoryAssistConfig = DEFAULT_CONFIG) {}
 
@@ -68,12 +47,17 @@ export class TrajectoryAssistController {
     return this.active && this.slowMotionEnabled && this.landingGuideEnabled;
   }
 
+  get earliestRadiusEntryTime(): number | null {
+    return this.radiusEntryTime;
+  }
+
   update(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): void {
     if (this.active || this.ballEnded || !this.slowMotionEnabled || !this.isValidUpdate(prediction, trayCenter)) {
       return;
     }
 
-    if (this.entersReceivingRange(prediction, trayCenter)) {
+    this.radiusEntryTime = this.findEarliestRadiusEntryTime(prediction, trayCenter);
+    if (this.radiusEntryTime !== null && this.radiusEntryTime <= this.triggerLeadTime + Number.EPSILON * 8) {
       this.active = true;
     }
   }
@@ -98,6 +82,7 @@ export class TrajectoryAssistController {
   startBall(): void {
     this.ballEnded = false;
     this.active = false;
+    this.radiusEntryTime = null;
   }
 
   endBall(): void {
@@ -111,6 +96,8 @@ export class TrajectoryAssistController {
       && this.config.receivingRadius >= 0
       && Number.isFinite(this.config.maxFutureSeconds)
       && this.config.maxFutureSeconds >= 0
+      && Number.isFinite(this.triggerLeadTime)
+      && this.triggerLeadTime >= 0
       && isFiniteVector3(trayCenter)
       && prediction.samples.every((sample) => (
         Number.isFinite(sample.timeSeconds) && isFiniteVector3(sample.position)
@@ -121,19 +108,28 @@ export class TrajectoryAssistController {
     return Number.isFinite(this.config.slowMotionScale) && this.config.slowMotionScale > 0;
   }
 
-  private entersReceivingRange(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): boolean {
-    const radiusSquared = this.config.receivingRadius ** 2;
+  private get triggerLeadTime(): number {
+    return this.config.triggerLeadTime ?? DEFAULT_CONFIG.triggerLeadTime ?? 0.25;
+  }
+
+  private findEarliestRadiusEntryTime(
+    prediction: TrajectoryPrediction,
+    trayCenter: TrajectoryVector3
+  ): number | null {
     const samples = prediction.samples;
 
     for (let index = 0; index < samples.length; index += 1) {
       const current = samples[index];
+      const currentDistanceSquared = (current.position.x - trayCenter.x) ** 2
+        + (current.position.y - trayCenter.y) ** 2
+        + (current.position.z - trayCenter.z) ** 2;
       if (current.timeSeconds >= 0 && current.timeSeconds <= this.config.maxFutureSeconds
-        && squaredDistanceToSegment(trayCenter, current.position, current.position) <= radiusSquared) {
-        return true;
+        && currentDistanceSquared <= this.config.receivingRadius ** 2) {
+        return current.timeSeconds;
       }
-
       const next = samples[index + 1];
-      if (!next || next.timeSeconds <= current.timeSeconds) {
+      if (!next || next.timeSeconds <= current.timeSeconds || next.timeSeconds < 0
+        || current.timeSeconds > this.config.maxFutureSeconds) {
         continue;
       }
 
@@ -156,11 +152,45 @@ export class TrajectoryAssistController {
         z: current.position.z + (next.position.z - current.position.z) * endProgress
       };
 
-      if (squaredDistanceToSegment(trayCenter, start, end) <= radiusSquared) {
-        return true;
+      const entryProgress = this.findSphereEntryProgress(trayCenter, start, end);
+      if (entryProgress !== null) {
+        return segmentStartTime + (segmentEndTime - segmentStartTime) * entryProgress;
       }
     }
 
-    return false;
+    return null;
+  }
+
+  private findSphereEntryProgress(
+    center: TrajectoryVector3,
+    start: TrajectoryVector3,
+    end: TrajectoryVector3
+  ): number | null {
+    const offsetX = start.x - center.x;
+    const offsetY = start.y - center.y;
+    const offsetZ = start.z - center.z;
+    const deltaX = end.x - start.x;
+    const deltaY = end.y - start.y;
+    const deltaZ = end.z - start.z;
+    const radiusSquared = this.config.receivingRadius ** 2;
+    const startDistanceSquared = offsetX ** 2 + offsetY ** 2 + offsetZ ** 2;
+    if (startDistanceSquared <= radiusSquared) {
+      return 0;
+    }
+
+    const a = deltaX ** 2 + deltaY ** 2 + deltaZ ** 2;
+    if (a === 0) {
+      return null;
+    }
+
+    const b = 2 * (offsetX * deltaX + offsetY * deltaY + offsetZ * deltaZ);
+    const c = startDistanceSquared - radiusSquared;
+    const discriminant = b ** 2 - 4 * a * c;
+    if (discriminant < 0) {
+      return null;
+    }
+
+    const entry = (-b - Math.sqrt(discriminant)) / (2 * a);
+    return entry >= 0 && entry <= 1 ? entry : null;
   }
 }

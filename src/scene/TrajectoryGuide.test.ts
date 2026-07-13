@@ -17,21 +17,28 @@ const samples: TrajectorySample[] = [
 ];
 
 describe('TrajectoryGuide', () => {
-  test('creates named noncollidable trajectory and landing children', () => {
+  test('creates bright near and faded far trajectory segments with named sample markers', () => {
     const guide = new TrajectoryGuide();
 
     expect(guide.group.name).toBe('TrajectoryGuide');
     expect(guide.group.userData.collidable).toBe(false);
 
-    const line = guide.group.getObjectByName('PredictedTrajectoryLine');
+    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine');
+    const farLine = guide.group.getObjectByName('PredictedTrajectoryFarLine');
     const marker = guide.group.getObjectByName('PredictedLandingMarker');
+    const sampleMarkers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers');
 
-    expect(line).toBeInstanceOf(Line);
-    expect((line as Line).geometry).toBeInstanceOf(BufferGeometry);
-    expect((line as Line).material).toBeInstanceOf(LineBasicMaterial);
+    expect(nearLine).toBeInstanceOf(Line);
+    expect((nearLine as Line).geometry).toBeInstanceOf(BufferGeometry);
+    expect((nearLine as Line).material).toBeInstanceOf(LineBasicMaterial);
+    expect(farLine).toBeInstanceOf(Line);
+    expect(((farLine as Line).material as LineBasicMaterial).opacity)
+      .toBeLessThan(((nearLine as Line).material as LineBasicMaterial).opacity);
+    expect(sampleMarkers?.name).toBe('PredictedTrajectorySampleMarkers');
     expect(marker).toBeInstanceOf(Mesh);
     expect((marker as Mesh).geometry).toBeInstanceOf(RingGeometry);
     expect((marker as Mesh).material).toBeInstanceOf(MeshBasicMaterial);
+    expect((marker as Mesh<RingGeometry>).geometry.parameters.outerRadius).toBeGreaterThan(0.24);
     expect(marker?.rotation.x).toBe(-Math.PI / 2);
     expect(marker?.position.y).toBe(0);
   });
@@ -42,11 +49,17 @@ describe('TrajectoryGuide', () => {
 
     guide.show(samples, landing);
 
-    const line = guide.group.getObjectByName('PredictedTrajectoryLine') as Line<BufferGeometry>;
+    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line<BufferGeometry>;
+    const sampleMarkers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers');
     const marker = guide.group.getObjectByName('PredictedLandingMarker') as Mesh<RingGeometry>;
 
     expect(guide.group.visible).toBe(true);
-    expect(Array.from(line.geometry.getAttribute('position').array)).toEqual([-1, 2, 3, 4, 5, -6]);
+    expect(Array.from(nearLine.geometry.getAttribute('position').array)).toEqual([-1, 2, 3, 4, 5, -6]);
+    expect(sampleMarkers?.children.map((child) => child.name)).toEqual([
+      'PredictedTrajectorySampleMarker',
+      'PredictedTrajectorySampleMarker',
+      'PredictedTrajectorySampleMarker'
+    ]);
     expect(marker.visible).toBe(true);
     expect(marker.position).toMatchObject({ x: 7, y: 0, z: -8 });
   });
@@ -65,15 +78,17 @@ describe('TrajectoryGuide', () => {
     expect(guide.group.getObjectByName('PredictedLandingMarker')?.visible).toBe(false);
   });
 
-  test('disposes the previous line geometry before replacing it', () => {
+  test('disposes replaced segment geometries while retaining reusable markers', () => {
     const guide = new TrajectoryGuide();
     guide.show(samples);
-    const previousGeometry = (guide.group.getObjectByName('PredictedTrajectoryLine') as Line).geometry;
+    const previousGeometry = (guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line).geometry;
+    const markers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children;
     const disposed = vi.fn();
     previousGeometry.addEventListener('dispose', disposed);
 
     guide.show(samples);
 
     expect(disposed).toHaveBeenCalledOnce();
+    expect(guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children).toBe(markers);
   });
 });

@@ -53,6 +53,8 @@ export interface TunableParams extends CollisionParams {
   serveSpeed: number;
   slowMotionScale: number;
   trajectoryAssistRadius: number;
+  trajectoryTriggerLeadTime: number;
+  /** @deprecated Kept until SceneApp switches its prediction horizon in Task 5. */
   trajectoryAssistTime: number;
   trajectorySampleInterval: number;
 }

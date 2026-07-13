@@ -7,18 +7,47 @@ const prediction = (samples: TrajectoryPrediction['samples']): TrajectoryPredict
 const trayCenter = { x: 0, y: 0, z: 0 };
 
 describe('TrajectoryAssistController', () => {
-  test('activates when a segment enters the receiving sphere without inflating its radius', () => {
-    const controller = new TrajectoryAssistController();
+  test.each([0.10, 0.25, 0.40])(
+    'activates when the interpolated radius entry is at or below a %s second lead',
+    (triggerLeadTime) => {
+      const controller = new TrajectoryAssistController({
+        slowMotionScale: 0.35,
+        receivingRadius: 1,
+        maxFutureSeconds: 1.5,
+        triggerLeadTime
+      });
 
-    controller.update(prediction([
-      { timeSeconds: 0, position: { x: -2, y: 0, z: 0 } },
-      { timeSeconds: 1, position: { x: 2, y: 0, z: 0 } }
-    ]), trayCenter);
+      controller.update(prediction([
+        { timeSeconds: 0, position: { x: -(triggerLeadTime + 1), y: 0, z: 0 } },
+        { timeSeconds: triggerLeadTime + 1, position: { x: 0, y: 0, z: 0 } }
+      ]), trayCenter);
 
-    expect(controller.isActive).toBe(true);
-    expect(controller.effectiveTimeScale).toBe(0.35);
-    expect(controller.shouldShowGuide).toBe(true);
-  });
+      expect(controller.earliestRadiusEntryTime).toBeCloseTo(triggerLeadTime);
+      expect(controller.isActive).toBe(true);
+      expect(controller.effectiveTimeScale).toBe(0.35);
+      expect(controller.shouldShowGuide).toBe(true);
+    }
+  );
+
+  test.each([0.10, 0.25, 0.40])(
+    'does not activate when the interpolated radius entry is later than a %s second lead',
+    (triggerLeadTime) => {
+      const controller = new TrajectoryAssistController({
+        slowMotionScale: 0.35,
+        receivingRadius: 1,
+        maxFutureSeconds: 1.5,
+        triggerLeadTime
+      });
+
+      controller.update(prediction([
+        { timeSeconds: 0, position: { x: -(triggerLeadTime + 1.01), y: 0, z: 0 } },
+        { timeSeconds: triggerLeadTime + 1.01, position: { x: 0, y: 0, z: 0 } }
+      ]), trayCenter);
+
+      expect(controller.earliestRadiusEntryTime).toBeCloseTo(triggerLeadTime + 0.01);
+      expect(controller.isActive).toBe(false);
+    }
+  );
 
   test('does not activate for a path outside the exact receiving radius', () => {
     const controller = new TrajectoryAssistController();
@@ -28,8 +57,20 @@ describe('TrajectoryAssistController', () => {
       { timeSeconds: 1, position: { x: 2, y: 1.01, z: 0 } }
     ]), trayCenter);
 
+    expect(controller.earliestRadiusEntryTime).toBeNull();
     expect(controller.isActive).toBe(false);
     expect(controller.effectiveTimeScale).toBe(1);
+  });
+
+  test('reports immediate entry when the first valid sample is already inside the exact receiving sphere', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.update(prediction([
+      { timeSeconds: 0, position: { x: 0.99, y: 0, z: 0 } }
+    ]), trayCenter);
+
+    expect(controller.earliestRadiusEntryTime).toBe(0);
+    expect(controller.isActive).toBe(true);
   });
 
   test('does not activate for an otherwise intersecting path after the future horizon', () => {
@@ -58,7 +99,8 @@ describe('TrajectoryAssistController', () => {
     const controller = new TrajectoryAssistController({
       slowMotionScale: 0,
       receivingRadius: 1,
-      maxFutureSeconds: 1.5
+      maxFutureSeconds: 1.5,
+      triggerLeadTime: 0.25
     });
 
     controller.update(prediction([

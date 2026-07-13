@@ -18,6 +18,7 @@ describe('DebugPanel helpers', () => {
       serveSpeed: 8.5,
       slowMotionScale: 0.35,
       trajectoryAssistRadius: 1,
+      trajectoryTriggerLeadTime: 0.25,
       trajectoryAssistTime: 0.5,
       trajectorySampleInterval: 1 / 30
     });

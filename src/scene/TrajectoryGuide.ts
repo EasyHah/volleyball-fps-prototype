@@ -6,24 +6,27 @@ import {
   Mesh,
   MeshBasicMaterial,
   RingGeometry,
+  SphereGeometry,
   Vector3
 } from 'three';
 
 import type { GroundLanding, TrajectorySample } from '../game/TrajectoryPredictor';
 
-const createTrajectoryLine = (): Line<BufferGeometry, LineBasicMaterial> => {
+const SAMPLE_MARKER_COUNT = 3;
+
+const createTrajectoryLine = (name: string, opacity: number): Line<BufferGeometry, LineBasicMaterial> => {
   const line = new Line(
     new BufferGeometry(),
-    new LineBasicMaterial({ color: 0x79d7ff, transparent: true, opacity: 0.9 })
+    new LineBasicMaterial({ color: 0x8de8ff, transparent: true, opacity, depthWrite: false })
   );
-  line.name = 'PredictedTrajectoryLine';
+  line.name = name;
   return line;
 };
 
 const createLandingMarker = (): Mesh<RingGeometry, MeshBasicMaterial> => {
   const marker = new Mesh(
-    new RingGeometry(0.16, 0.24, 32),
-    new MeshBasicMaterial({ color: 0xffea6a, transparent: true, opacity: 0.8, depthWrite: false })
+    new RingGeometry(0.26, 0.38, 40),
+    new MeshBasicMaterial({ color: 0xfff06a, transparent: true, opacity: 0.96, depthWrite: false })
   );
   marker.name = 'PredictedLandingMarker';
   marker.rotation.x = -Math.PI / 2;
@@ -32,11 +35,36 @@ const createLandingMarker = (): Mesh<RingGeometry, MeshBasicMaterial> => {
   return marker;
 };
 
+const createSampleMarkers = (): Group => {
+  const markers = new Group();
+  markers.name = 'PredictedTrajectorySampleMarkers';
+  for (let index = 0; index < SAMPLE_MARKER_COUNT; index += 1) {
+    const marker = new Mesh(
+      new SphereGeometry(0.045, 12, 8),
+      new MeshBasicMaterial({ color: 0xc7f6ff, transparent: true, opacity: 0.78, depthWrite: false })
+    );
+    marker.name = 'PredictedTrajectorySampleMarker';
+    marker.visible = false;
+    markers.add(marker);
+  }
+  return markers;
+};
+
+const replaceLineGeometry = (line: Line<BufferGeometry, LineBasicMaterial>, samples: readonly TrajectorySample[]): void => {
+  const previousGeometry = line.geometry;
+  line.geometry = new BufferGeometry().setFromPoints(
+    samples.map((sample) => new Vector3(sample.position.x, sample.position.y, sample.position.z))
+  );
+  previousGeometry.dispose();
+};
+
 export class TrajectoryGuide {
   readonly group: Group;
 
-  private readonly line: Line<BufferGeometry, LineBasicMaterial>;
+  private readonly nearLine: Line<BufferGeometry, LineBasicMaterial>;
+  private readonly farLine: Line<BufferGeometry, LineBasicMaterial>;
   private readonly landingMarker: Mesh<RingGeometry, MeshBasicMaterial>;
+  private readonly sampleMarkers: Group;
 
   constructor() {
     this.group = new Group();
@@ -44,23 +72,24 @@ export class TrajectoryGuide {
     this.group.userData.collidable = false;
     this.group.visible = false;
 
-    this.line = createTrajectoryLine();
+    this.nearLine = createTrajectoryLine('PredictedTrajectoryNearLine', 0.98);
+    this.farLine = createTrajectoryLine('PredictedTrajectoryFarLine', 0.32);
     this.landingMarker = createLandingMarker();
-    this.group.add(this.line, this.landingMarker);
+    this.sampleMarkers = createSampleMarkers();
+    this.group.add(this.nearLine, this.farLine, this.sampleMarkers, this.landingMarker);
   }
 
   show(samples: readonly TrajectorySample[], landing?: GroundLanding): void {
-    const previousGeometry = this.line.geometry;
-    this.line.geometry = new BufferGeometry().setFromPoints(
-      samples.map((sample) => new Vector3(sample.position.x, sample.position.y, sample.position.z))
-    );
-    previousGeometry.dispose();
+    const nearSampleCount = Math.max(2, Math.ceil(samples.length * 0.55));
+    const nearSamples = samples.slice(0, nearSampleCount);
+    const farSamples = samples.slice(Math.max(nearSampleCount - 1, 0));
+    replaceLineGeometry(this.nearLine, nearSamples);
+    replaceLineGeometry(this.farLine, farSamples);
+    this.updateSampleMarkers(samples);
 
     this.landingMarker.visible = landing !== undefined;
     if (landing) {
-      this.landingMarker.position.x = landing.position.x;
-      this.landingMarker.position.y = 0;
-      this.landingMarker.position.z = landing.position.z;
+      this.landingMarker.position.set(landing.position.x, 0, landing.position.z);
     }
 
     this.group.visible = true;
@@ -68,5 +97,18 @@ export class TrajectoryGuide {
 
   hide(): void {
     this.group.visible = false;
+  }
+
+  private updateSampleMarkers(samples: readonly TrajectorySample[]): void {
+    this.sampleMarkers.children.forEach((child, index) => {
+      const sampleIndex = samples.length <= 1
+        ? 0
+        : Math.round((index + 1) * (samples.length - 1) / (SAMPLE_MARKER_COUNT + 1));
+      const sample = samples[sampleIndex];
+      child.visible = sample !== undefined;
+      if (sample) {
+        child.position.set(sample.position.x, sample.position.y, sample.position.z);
+      }
+    });
   }
 }

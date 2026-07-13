@@ -15,6 +15,8 @@ export const DEFAULT_PARAMS: TunableParams = {
   serveSpeed: 8.5,
   slowMotionScale: 0.35,
   trajectoryAssistRadius: 1,
+  trajectoryTriggerLeadTime: 0.25,
+  // SceneApp continues to use this prediction horizon until Task 5.
   trajectoryAssistTime: 0.5,
   trajectorySampleInterval: 1 / 30
 };
@@ -61,7 +63,7 @@ export class DebugPanel {
       this.gui.add(this.params, 'serveSpeed', 4, 14, 0.1).name('Serve speed'),
       this.gui.add(this.params, 'slowMotionScale', 0.1, 1, 0.01).name('Slow motion scale'),
       this.gui.add(this.params, 'trajectoryAssistRadius', 0.25, 3, 0.05).name('Assist radius'),
-      this.gui.add(this.params, 'trajectoryAssistTime', 0.25, 3, 0.05).name('Assist time'),
+      this.gui.add(this.params, 'trajectoryTriggerLeadTime', 0.10, 0.40, 0.01).name('Trigger lead'),
       this.gui.add(this.params, 'trajectorySampleInterval', 1 / 120, 1 / 10, 1 / 120).name('Sample interval'),
       this.gui.add({ reset: () => this.reset() }, 'reset').name('Reset')
     );
