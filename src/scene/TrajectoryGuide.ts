@@ -13,10 +13,15 @@ import {
 import type { GroundLanding, TrajectorySample } from '../game/TrajectoryPredictor';
 
 const SAMPLE_MARKER_COUNT = 3;
+// Match SceneApp's predictor limit so per-frame previews never reallocate GPU buffers.
+const MAX_TRAJECTORY_SAMPLES = 90;
 
 const createTrajectoryLine = (name: string, opacity: number): Line<BufferGeometry, LineBasicMaterial> => {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(new Float32Array(MAX_TRAJECTORY_SAMPLES * 3), 3));
+  geometry.setDrawRange(0, 0);
   const line = new Line(
-    new BufferGeometry(),
+    geometry,
     new LineBasicMaterial({ color: 0x8de8ff, transparent: true, opacity, depthWrite: false })
   );
   line.name = name;
@@ -52,22 +57,13 @@ const createSampleMarkers = (): Group => {
 
 const updateLineGeometry = (line: Line<BufferGeometry, LineBasicMaterial>, samples: readonly TrajectorySample[]): void => {
   const geometry = line.geometry;
-  const existingPositions = geometry.getAttribute('position');
-  const requiredCapacity = samples.length;
-  const capacity = existingPositions?.count ?? 0;
-  const positions = capacity >= requiredCapacity
-    ? existingPositions
-    : new Float32BufferAttribute(new Float32Array(requiredCapacity * 3), 3);
-
-  if (positions !== existingPositions) {
-    geometry.setAttribute('position', positions);
-  }
+  const positions = geometry.getAttribute('position');
 
   samples.forEach((sample, index) => {
     positions.setXYZ(index, sample.position.x, sample.position.y, sample.position.z);
   });
   positions.needsUpdate = true;
-  geometry.setDrawRange(0, requiredCapacity);
+  geometry.setDrawRange(0, samples.length);
   geometry.computeBoundingSphere();
 };
 
@@ -93,12 +89,13 @@ export class TrajectoryGuide {
   }
 
   show(samples: readonly TrajectorySample[], landing?: GroundLanding): void {
-    const nearSampleCount = Math.max(2, Math.ceil(samples.length * 0.55));
-    const nearSamples = samples.slice(0, nearSampleCount);
-    const farSamples = samples.slice(Math.max(nearSampleCount - 1, 0));
+    const displayedSamples = samples.slice(0, MAX_TRAJECTORY_SAMPLES);
+    const nearSampleCount = Math.max(2, Math.ceil(displayedSamples.length * 0.55));
+    const nearSamples = displayedSamples.slice(0, nearSampleCount);
+    const farSamples = displayedSamples.slice(Math.max(nearSampleCount - 1, 0));
     updateLineGeometry(this.nearLine, nearSamples);
     updateLineGeometry(this.farLine, farSamples);
-    this.updateSampleMarkers(samples);
+    this.updateSampleMarkers(displayedSamples);
 
     this.landingMarker.visible = landing !== undefined;
     if (landing) {

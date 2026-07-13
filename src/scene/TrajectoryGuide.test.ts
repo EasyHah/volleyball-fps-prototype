@@ -54,7 +54,9 @@ describe('TrajectoryGuide', () => {
     const marker = guide.group.getObjectByName('PredictedLandingMarker') as Mesh<RingGeometry>;
 
     expect(guide.group.visible).toBe(true);
-    expect(Array.from(nearLine.geometry.getAttribute('position').array)).toEqual([-1, 2, 3, 4, 5, -6]);
+    const displayedPositionCount = nearLine.geometry.drawRange.count * 3;
+    expect(Array.from(nearLine.geometry.getAttribute('position').array).slice(0, displayedPositionCount))
+      .toEqual([-1, 2, 3, 4, 5, -6]);
     expect(sampleMarkers?.children.map((child) => child.name)).toEqual([
       'PredictedTrajectorySampleMarker',
       'PredictedTrajectorySampleMarker',
@@ -78,13 +80,15 @@ describe('TrajectoryGuide', () => {
     expect(guide.group.getObjectByName('PredictedLandingMarker')?.visible).toBe(false);
   });
 
-  test('reuses segment geometries across previews while updating their sample counts', () => {
+  test('reuses fixed-capacity segment attributes and caps oversized previews', () => {
     const guide = new TrajectoryGuide();
     guide.show(samples);
     const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line<BufferGeometry>;
     const farLine = guide.group.getObjectByName('PredictedTrajectoryFarLine') as Line<BufferGeometry>;
     const nearGeometry = nearLine.geometry;
     const farGeometry = farLine.geometry;
+    const nearPositions = nearGeometry.getAttribute('position');
+    const farPositions = farGeometry.getAttribute('position');
     const markers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children;
     const nearDisposed = vi.fn();
     const farDisposed = vi.fn();
@@ -99,10 +103,22 @@ describe('TrajectoryGuide', () => {
 
     expect(nearLine.geometry).toBe(nearGeometry);
     expect(farLine.geometry).toBe(farGeometry);
+    expect(nearLine.geometry.getAttribute('position')).toBe(nearPositions);
+    expect(farLine.geometry.getAttribute('position')).toBe(farPositions);
     expect(nearDisposed).not.toHaveBeenCalled();
     expect(farDisposed).not.toHaveBeenCalled();
     expect(nearLine.geometry.drawRange.count).toBe(3);
     expect(farLine.geometry.drawRange.count).toBe(2);
+
+    guide.show(Array.from({ length: 91 }, (_, index) => ({
+      timeSeconds: index / 10,
+      position: { x: index, y: index + 1, z: index + 2 }
+    })));
+
+    expect(nearLine.geometry.getAttribute('position')).toBe(nearPositions);
+    expect(farLine.geometry.getAttribute('position')).toBe(farPositions);
+    expect(nearLine.geometry.drawRange.count).toBe(50);
+    expect(farLine.geometry.drawRange.count).toBe(41);
     expect(guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children).toBe(markers);
   });
 });
