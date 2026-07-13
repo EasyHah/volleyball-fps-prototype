@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  Float32BufferAttribute,
   Group,
   Line,
   LineBasicMaterial,
@@ -7,7 +8,6 @@ import {
   MeshBasicMaterial,
   RingGeometry,
   SphereGeometry,
-  Vector3
 } from 'three';
 
 import type { GroundLanding, TrajectorySample } from '../game/TrajectoryPredictor';
@@ -50,12 +50,25 @@ const createSampleMarkers = (): Group => {
   return markers;
 };
 
-const replaceLineGeometry = (line: Line<BufferGeometry, LineBasicMaterial>, samples: readonly TrajectorySample[]): void => {
-  const previousGeometry = line.geometry;
-  line.geometry = new BufferGeometry().setFromPoints(
-    samples.map((sample) => new Vector3(sample.position.x, sample.position.y, sample.position.z))
-  );
-  previousGeometry.dispose();
+const updateLineGeometry = (line: Line<BufferGeometry, LineBasicMaterial>, samples: readonly TrajectorySample[]): void => {
+  const geometry = line.geometry;
+  const existingPositions = geometry.getAttribute('position');
+  const requiredCapacity = samples.length;
+  const capacity = existingPositions?.count ?? 0;
+  const positions = capacity >= requiredCapacity
+    ? existingPositions
+    : new Float32BufferAttribute(new Float32Array(requiredCapacity * 3), 3);
+
+  if (positions !== existingPositions) {
+    geometry.setAttribute('position', positions);
+  }
+
+  samples.forEach((sample, index) => {
+    positions.setXYZ(index, sample.position.x, sample.position.y, sample.position.z);
+  });
+  positions.needsUpdate = true;
+  geometry.setDrawRange(0, requiredCapacity);
+  geometry.computeBoundingSphere();
 };
 
 export class TrajectoryGuide {
@@ -83,8 +96,8 @@ export class TrajectoryGuide {
     const nearSampleCount = Math.max(2, Math.ceil(samples.length * 0.55));
     const nearSamples = samples.slice(0, nearSampleCount);
     const farSamples = samples.slice(Math.max(nearSampleCount - 1, 0));
-    replaceLineGeometry(this.nearLine, nearSamples);
-    replaceLineGeometry(this.farLine, farSamples);
+    updateLineGeometry(this.nearLine, nearSamples);
+    updateLineGeometry(this.farLine, farSamples);
     this.updateSampleMarkers(samples);
 
     this.landingMarker.visible = landing !== undefined;

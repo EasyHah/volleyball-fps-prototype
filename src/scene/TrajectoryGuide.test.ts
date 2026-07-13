@@ -78,17 +78,31 @@ describe('TrajectoryGuide', () => {
     expect(guide.group.getObjectByName('PredictedLandingMarker')?.visible).toBe(false);
   });
 
-  test('disposes replaced segment geometries while retaining reusable markers', () => {
+  test('reuses segment geometries across previews while updating their sample counts', () => {
     const guide = new TrajectoryGuide();
     guide.show(samples);
-    const previousGeometry = (guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line).geometry;
+    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line<BufferGeometry>;
+    const farLine = guide.group.getObjectByName('PredictedTrajectoryFarLine') as Line<BufferGeometry>;
+    const nearGeometry = nearLine.geometry;
+    const farGeometry = farLine.geometry;
     const markers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children;
-    const disposed = vi.fn();
-    previousGeometry.addEventListener('dispose', disposed);
+    const nearDisposed = vi.fn();
+    const farDisposed = vi.fn();
+    nearGeometry.addEventListener('dispose', nearDisposed);
+    farGeometry.addEventListener('dispose', farDisposed);
 
-    guide.show(samples);
+    guide.show([
+      ...samples,
+      { timeSeconds: 0.2, position: { x: 9, y: 10, z: 11 } },
+      { timeSeconds: 0.3, position: { x: 12, y: 13, z: 14 } }
+    ]);
 
-    expect(disposed).toHaveBeenCalledOnce();
+    expect(nearLine.geometry).toBe(nearGeometry);
+    expect(farLine.geometry).toBe(farGeometry);
+    expect(nearDisposed).not.toHaveBeenCalled();
+    expect(farDisposed).not.toHaveBeenCalled();
+    expect(nearLine.geometry.drawRange.count).toBe(3);
+    expect(farLine.geometry.drawRange.count).toBe(2);
     expect(guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children).toBe(markers);
   });
 });
