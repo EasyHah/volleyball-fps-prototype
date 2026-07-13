@@ -42,6 +42,14 @@ describe('createConfiguredServe', () => {
     expect(expectedPositionAt(serve!).distanceTo(serve!.target)).toBeLessThan(1e-8);
   });
 
+  it('applies all sampled target offsets to a moved tray reference', () => {
+    const trayTarget = new Vector3(4, 1.6, -2);
+    const serve = createConfiguredServe(getServePreset('standard'), trayTarget, midpointRandom);
+
+    expect(serve!.target).toEqual(new Vector3(4, 2.3, -2));
+    expect(expectedPositionAt(serve!).distanceTo(serve!.target)).toBeLessThan(1e-8);
+  });
+
   it('samples visibly distinct left and right starts', () => {
     const trayTarget = new Vector3(0, 1.2, 0);
     const left = createConfiguredServe(getServePreset('left'), trayTarget, midpointRandom);

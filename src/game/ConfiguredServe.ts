@@ -69,7 +69,7 @@ export const createConfiguredServe = (
 
   const [originX, originY, originZ, targetX, targetY, targetZOffset, requestedSpeed, flightTime] = values as number[];
   const start = new Vector3(originX, originY, originZ);
-  const target = new Vector3(targetX, targetY, trayTarget.z + targetZOffset);
+  const target = trayTarget.clone().add(new Vector3(targetX, targetY, targetZOffset));
   const displacement = target.clone().sub(start);
   const velocity = new Vector3(
     displacement.x / flightTime,
