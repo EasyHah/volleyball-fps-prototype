@@ -177,4 +177,45 @@ describe('TrajectoryAssistController', () => {
     controller.update(incoming, trayCenter);
     expect(controller.isActive).toBe(true);
   });
+
+  test('prepares trajectory assistance on an explicit full-assist request without a radius update', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.startBall();
+    controller.requestPreparation();
+
+    expect(controller.isActive).toBe(true);
+    expect(controller.effectiveTimeScale).toBe(0.35);
+    expect(controller.shouldShowGuide).toBe(true);
+  });
+
+  test.each([
+    ['slow motion is disabled', (controller: TrajectoryAssistController) => controller.setSlowMotionEnabled(false)],
+    ['the time scale is invalid', () => undefined],
+    ['the ball has ended', (controller: TrajectoryAssistController) => controller.endBall()]
+  ])('ignores an explicit preparation request when %s', (_reason, prepare) => {
+    const controller = new TrajectoryAssistController({
+      slowMotionScale: _reason === 'the time scale is invalid' ? 0 : 0.35,
+      receivingRadius: 1,
+      maxFutureSeconds: 1.5
+    });
+
+    prepare(controller);
+    controller.requestPreparation();
+
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+  });
+
+  test('resets an earlier explicit preparation when a new ball starts', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.requestPreparation();
+    expect(controller.isActive).toBe(true);
+
+    controller.startBall();
+
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+  });
 });

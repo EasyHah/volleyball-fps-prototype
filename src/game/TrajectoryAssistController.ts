@@ -62,6 +62,14 @@ export class TrajectoryAssistController {
     }
   }
 
+  requestPreparation(): void {
+    if (this.ballEnded || !this.slowMotionEnabled || !this.hasValidSlowMotionScale()) {
+      return;
+    }
+
+    this.active = true;
+  }
+
   setSlowMotionEnabled(enabled: boolean): void {
     this.slowMotionEnabled = enabled;
     if (!enabled) {
