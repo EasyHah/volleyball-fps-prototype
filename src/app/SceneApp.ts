@@ -28,7 +28,6 @@ import {
 import { clampToNearCourt } from '../game/NearCourtMovement';
 import { passingTrainingConfig } from '../game/passingTrainingConfig';
 import {
-  findPredictedPlatformContact,
   findPredictedSurfacePlaneCrossing,
   type PredictedSurfaceSnapshot,
   type PredictedTrajectorySample
@@ -893,7 +892,7 @@ export class SceneApp {
     }
 
     const surface = this.arms.getSurface();
-    const contact = findPredictedPlatformContact(
+    const contact = findPredictedSurfacePlaneCrossing(
       createVelocityBearingSamples(
         prediction,
         this.ball.velocity,
