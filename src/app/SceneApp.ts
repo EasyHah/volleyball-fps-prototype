@@ -18,14 +18,19 @@ import {
 } from 'three';
 
 import { DebugPanel } from '../debug/DebugPanel';
-import { applyLateralReceiveAssist } from '../game/lateralReceiveAssist';
 import { findFloorLanding } from '../game/floorLanding';
 import { isReceiveAssistActive } from '../game/receiveAssistGate';
+import {
+  resetManualReceiveControl,
+  updateManualReceiveControl,
+  type ManualReceiveControl
+} from '../game/ManualReceiveControl';
+import { clampToNearCourt } from '../game/NearCourtMovement';
 import { passingTrainingConfig } from '../game/passingTrainingConfig';
 import { findPredictedPlatformContact, type PredictedSurfaceSnapshot, type PredictedTrajectorySample } from '../game/PredictedPlatformContact';
 import { predictPureReturn } from '../game/PureReturnPredictor';
-import { shouldResetPlatformOnRelease } from '../game/platformReleaseReset';
 import { ReceiveModeController } from '../game/ReceiveModeController';
+import { updateSemiAssistedReceive, type ReceiveOffsets } from '../game/SemiAssistedReceiveController';
 import { createConfiguredServe } from '../game/ConfiguredServe';
 import { ServePresetController } from '../game/ServePresetController';
 import { FIXED_SERVE_PRESETS, RANDOM_PRESET, type ServeSelectionId } from '../game/ServePresets';
@@ -57,13 +62,13 @@ import type { AssessmentResult, NormalizedContact } from '../game/TrainingAssess
 import type { DebugState } from '../types/contact';
 
 const CAMERA_HEIGHT = 1.55;
-const MOVE_SPEED = 3.2;
+const MOVE_SPEED = 4.4;
 const MAX_DELTA_SECONDS = 1 / 30;
 const PLATFORM_LOOK_SENSITIVITY = 0.0022;
-const PLATFORM_WHEEL_SENSITIVITY = 0.002;
 const PLATFORM_MAX_LATERAL_OFFSET = 0.42;
 const PLATFORM_MAX_VERTICAL_OFFSET = 0.34;
 const PLATFORM_MAX_ANGLE = 0.42;
+const PLATFORM_ASSIST_SMOOTHING = 10;
 const TOP_DOWN_CAMERA_POSITION = new Vector3(0, 16, -4);
 const COURT_CENTER = new Vector3(0, 0, -4);
 
@@ -152,7 +157,8 @@ export class SceneApp {
   private readonly debugPanel: DebugPanel;
   private animationFrameId = 0;
   private visualLockEnabled = false;
-  private wasPlatformReady = false;
+  private assistedOffsets: ReceiveOffsets = { lateralOffset: 0, verticalOffset: 0 };
+  private manualReceiveControl: ManualReceiveControl = resetManualReceiveControl();
   private lastPlatformContact: NormalizedContact | null = null;
   private readonly firstPersonPosition = new Vector3();
   private readonly firstPersonQuaternion = this.camera.quaternion.clone();
@@ -372,6 +378,7 @@ export class SceneApp {
     this.input.setPointerLockEnabled(!selectingTarget);
     this.input.setGameplayInputEnabled(!selectingTarget);
     if (input.pointerLockExited) {
+      this.resetReceiveControl();
       this.stopActiveBall();
       this.endTrajectoryAssistForBall();
     }
@@ -389,11 +396,6 @@ export class SceneApp {
       });
       return;
     }
-
-    if (shouldResetPlatformOnRelease(this.wasPlatformReady, input.platformReady)) {
-      Object.assign(this.platformControl, DEFAULT_PLATFORM_CONTROL);
-    }
-    this.wasPlatformReady = input.platformReady;
 
     let prediction: TrajectoryPrediction | undefined;
     let simulationDeltaSeconds = wallDeltaSeconds;
@@ -418,6 +420,24 @@ export class SceneApp {
       this.camera.position,
       this.camera.quaternion
     );
+    const receiveControlActive = receiveMode === 'receive' && input.platformReady;
+
+    if (receiveControlActive) {
+      this.manualReceiveControl = updateManualReceiveControl(
+        this.manualReceiveControl,
+        input.lookDelta,
+        { sensitivity: PLATFORM_LOOK_SENSITIVITY, maxAngle: PLATFORM_MAX_ANGLE }
+      );
+      this.updateAssistedPlatformOffsets(prediction, simulationDeltaSeconds);
+      this.applyReceivePlatformControl();
+    } else {
+      this.resetReceiveControl();
+      this.input.applyLook(
+        this.camera,
+        input.lookDelta,
+        this.debugPanel.params.lookSensitivity
+      );
+    }
 
     this.arms.update(
       input.platformReady,
@@ -432,23 +452,7 @@ export class SceneApp {
       this.arms.isReady
     );
 
-    if (receiveAssistActive) {
-      this.updatePlatformControl(input.lookDelta.x, input.lookDelta.y, input.wheelDelta);
-    } else {
-      this.input.applyLook(
-        this.camera,
-        input.lookDelta,
-        this.debugPanel.params.lookSensitivity
-      );
-    }
     this.moveCamera(input.movement, wallDeltaSeconds);
-    if (receiveAssistActive) {
-      this.camera.position.x = applyLateralReceiveAssist(
-        this.camera.position.x,
-        this.ball.position.x,
-        simulationDeltaSeconds
-      );
-    }
     if (this.ball.isActive && this.visualLockEnabled) {
       this.trackBall(simulationDeltaSeconds);
     }
@@ -536,8 +540,9 @@ export class SceneApp {
     if (offset.lengthSq() > 0) {
       offset.normalize().multiplyScalar(MOVE_SPEED * deltaSeconds);
       this.camera.position.add(offset);
-      this.camera.position.x = Math.min(4.6, Math.max(-4.6, this.camera.position.x));
-      this.camera.position.z = Math.min(1.2, Math.max(-2.4, this.camera.position.z));
+      const clamped = clampToNearCourt(this.camera.position);
+      this.camera.position.x = clamped.x;
+      this.camera.position.z = clamped.z;
       this.camera.position.y = CAMERA_HEIGHT;
     }
   }
@@ -595,6 +600,7 @@ export class SceneApp {
     }
 
     this.ball.markDead();
+    this.resetReceiveControl();
     this.endTrajectoryAssistForBall();
     this.showAssessmentStatus('Ball stopped');
     this.lastHitState = {
@@ -606,6 +612,7 @@ export class SceneApp {
   };
 
   private readonly enterTargetSelection = (): void => {
+    this.resetReceiveControl();
     this.stopActiveBall();
     this.endTrajectoryAssistForBall();
     if (document.pointerLockElement === this.canvas) {
@@ -669,6 +676,7 @@ export class SceneApp {
     this.camera.quaternion.copy(this.firstPersonQuaternion);
     this.input.setPointerLockEnabled(true);
     this.input.setGameplayInputEnabled(true);
+    this.resetReceiveControl();
   }
 
   private normalizePlatformContact(
@@ -871,27 +879,62 @@ export class SceneApp {
     this.trajectoryGuide.hide();
   }
 
-  private updatePlatformControl(mouseX: number, mouseY: number, wheelDelta: number): void {
-    this.platformControl.lateralOffset = clamp(
-      this.platformControl.lateralOffset + mouseX * PLATFORM_LOOK_SENSITIVITY,
-      -PLATFORM_MAX_LATERAL_OFFSET,
-      PLATFORM_MAX_LATERAL_OFFSET
+  private updateAssistedPlatformOffsets(
+    prediction: TrajectoryPrediction | undefined,
+    deltaSeconds: number
+  ): void {
+    if (!prediction) {
+      return;
+    }
+
+    const surface = this.arms.getSurface();
+    const contact = findPredictedPlatformContact(
+      createVelocityBearingSamples(
+        prediction,
+        this.ball.velocity,
+        this.debugPanel.params.gravity,
+        this.debugPanel.params.linearDamping
+      ),
+      this.toPredictedSurfaceSnapshot(surface),
+      this.ball.radius
     );
-    this.platformControl.inwardRoll = clamp(
-      -this.platformControl.lateralOffset * 0.72,
-      -PLATFORM_MAX_ANGLE,
-      PLATFORM_MAX_ANGLE
+    if (!contact) {
+      return;
+    }
+
+    const relativeContact = new Vector3(
+      contact.contactPoint.x - surface.origin.x,
+      contact.contactPoint.y - surface.origin.y,
+      contact.contactPoint.z - surface.origin.z
     );
-    this.platformControl.remotePitch = clamp(
-      this.platformControl.remotePitch - mouseY * PLATFORM_LOOK_SENSITIVITY,
-      -PLATFORM_MAX_ANGLE,
-      PLATFORM_MAX_ANGLE
-    );
-    this.platformControl.verticalOffset = clamp(
-      this.platformControl.verticalOffset - wheelDelta * PLATFORM_WHEEL_SENSITIVITY,
-      -PLATFORM_MAX_VERTICAL_OFFSET,
-      PLATFORM_MAX_VERTICAL_OFFSET
-    );
+    const target: ReceiveOffsets = {
+      // ArmContactSurface's surface.right points opposite its local lateral offset axis.
+      lateralOffset: this.assistedOffsets.lateralOffset - relativeContact.dot(surface.right),
+      verticalOffset: this.assistedOffsets.verticalOffset + relativeContact.y
+    };
+    this.assistedOffsets = updateSemiAssistedReceive({
+      current: this.assistedOffsets,
+      target,
+      limits: {
+        maxLateralOffset: PLATFORM_MAX_LATERAL_OFFSET,
+        maxVerticalOffset: PLATFORM_MAX_VERTICAL_OFFSET
+      },
+      smoothingPerSecond: PLATFORM_ASSIST_SMOOTHING,
+      deltaSeconds
+    });
+  }
+
+  private applyReceivePlatformControl(): void {
+    this.platformControl.lateralOffset = this.assistedOffsets.lateralOffset;
+    this.platformControl.verticalOffset = this.assistedOffsets.verticalOffset;
+    this.platformControl.inwardRoll = this.manualReceiveControl.horizontalAngle;
+    this.platformControl.remotePitch = this.manualReceiveControl.verticalAngle;
+  }
+
+  private resetReceiveControl(): void {
+    this.assistedOffsets = { lateralOffset: 0, verticalOffset: 0 };
+    this.manualReceiveControl = resetManualReceiveControl();
+    Object.assign(this.platformControl, DEFAULT_PLATFORM_CONTROL);
   }
 
   private trackBall(deltaSeconds: number): void {

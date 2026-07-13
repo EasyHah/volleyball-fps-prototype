@@ -138,6 +138,32 @@ describe('ArmContactSurface', () => {
     expect(surface.right.y).toBeLessThan(0);
   });
 
+  test('keeps automatic position independent from manual return angles', () => {
+    const anchor = new Object3D();
+    anchor.position.set(0, 1.55, 0.25);
+    anchor.updateMatrixWorld(true);
+    const arms = new ArmContactSurface();
+
+    arms.update(true, params, anchor, 1, {
+      lateralOffset: 0.25,
+      verticalOffset: 0.15,
+      inwardRoll: 0,
+      remotePitch: 0
+    });
+    const positioned = arms.getSurface();
+
+    arms.update(true, params, anchor, 0, {
+      lateralOffset: 0.25,
+      verticalOffset: 0.15,
+      inwardRoll: 0.3,
+      remotePitch: -0.25
+    });
+    const aimed = arms.getSurface();
+
+    expect(aimed.origin).toEqual(positioned.origin);
+    expect(aimed.normal.equals(positioned.normal)).toBe(false);
+  });
+
   test('moves the converged forearms with the controlled platform', () => {
     const anchor = new Object3D();
     anchor.updateMatrixWorld(true);
