@@ -200,6 +200,7 @@ describe('TrajectoryAssistController', () => {
       maxFutureSeconds: 1.5
     });
 
+    controller.startBall();
     prepare(controller);
     controller.requestPreparation();
 
@@ -210,10 +211,20 @@ describe('TrajectoryAssistController', () => {
   test('resets an earlier explicit preparation when a new ball starts', () => {
     const controller = new TrajectoryAssistController();
 
+    controller.startBall();
     controller.requestPreparation();
     expect(controller.isActive).toBe(true);
 
     controller.startBall();
+
+    expect(controller.isActive).toBe(false);
+    expect(controller.effectiveTimeScale).toBe(1);
+  });
+
+  test('ignores an explicit preparation request before a ball starts', () => {
+    const controller = new TrajectoryAssistController();
+
+    controller.requestPreparation();
 
     expect(controller.isActive).toBe(false);
     expect(controller.effectiveTimeScale).toBe(1);
