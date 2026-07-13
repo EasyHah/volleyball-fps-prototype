@@ -1,0 +1,98 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  findPredictedPlatformContact,
+  type PredictedSurfaceSnapshot,
+  type PredictedTrajectorySample
+} from './PredictedPlatformContact';
+
+const surface = (overrides: Partial<PredictedSurfaceSnapshot> = {}): PredictedSurfaceSnapshot => ({
+  origin: { x: 0, y: 0, z: 0 },
+  normal: { x: 0, y: 1, z: 0 },
+  right: { x: 1, y: 0, z: 0 },
+  up: { x: 0, y: 0, z: 1 },
+  width: 2,
+  height: 1,
+  ...overrides
+});
+
+const samples = (...values: PredictedTrajectorySample[]): PredictedTrajectorySample[] => values;
+
+describe('findPredictedPlatformContact', () => {
+  test('interpolates the first radius-offset plane crossing in time and space', () => {
+    const contact = findPredictedPlatformContact(samples(
+      { timeSeconds: 1, position: { x: 0, y: 1.2, z: 0 }, velocity: { x: 2, y: -2, z: 0 } },
+      { timeSeconds: 2, position: { x: 2, y: -0.8, z: 0 }, velocity: { x: 4, y: -4, z: 0 } }
+    ), surface(), 0.2);
+
+    expect(contact?.timeSeconds).toBeCloseTo(1.5);
+    expect(contact?.centerPosition).toEqual({ x: 1, y: expect.closeTo(0.2), z: 0 });
+    expect(contact?.contactPoint).toEqual({ x: 1, y: expect.closeTo(0), z: 0 });
+    expect(contact?.incomingVelocity).toEqual({ x: 3, y: -3, z: 0 });
+  });
+
+  test('only accepts trajectories approaching the platform', () => {
+    const departing = findPredictedPlatformContact(samples(
+      { timeSeconds: 0, position: { x: 0, y: 0.2, z: 0 }, velocity: { x: 0, y: 1, z: 0 } },
+      { timeSeconds: 1, position: { x: 0, y: -0.2, z: 0 }, velocity: { x: 0, y: 1, z: 0 } }
+    ), surface(), 0.1);
+    const parallel = findPredictedPlatformContact(samples(
+      { timeSeconds: 0, position: { x: 0, y: 0.2, z: 0 }, velocity: { x: 1, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 0, y: -0.2, z: 0 }, velocity: { x: 1, y: 0, z: 0 } }
+    ), surface(), 0.1);
+
+    expect(departing).toBeNull();
+    expect(parallel).toBeNull();
+  });
+
+  test('accepts contact inside radius-expanded platform bounds', () => {
+    const contact = findPredictedPlatformContact(samples(
+      { timeSeconds: 0, position: { x: 1.1, y: 0.3, z: 0.6 }, velocity: { x: 0, y: -1, z: 0 } },
+      { timeSeconds: 1, position: { x: 1.1, y: -0.7, z: 0.6 }, velocity: { x: 0, y: -1, z: 0 } }
+    ), surface(), 0.2);
+
+    expect(contact?.contactPoint).toEqual({ x: 1.1, y: 0, z: 0.6 });
+  });
+
+  test('rejects crossings outside the radius-expanded platform bounds', () => {
+    const contact = findPredictedPlatformContact(samples(
+      { timeSeconds: 0, position: { x: 1.21, y: 0.3, z: 0 }, velocity: { x: 0, y: -1, z: 0 } },
+      { timeSeconds: 1, position: { x: 1.21, y: -0.7, z: 0 }, velocity: { x: 0, y: -1, z: 0 } }
+    ), surface(), 0.2);
+
+    expect(contact).toBeNull();
+  });
+
+  test('returns null for non-finite paths and invalid surface geometry', () => {
+    const validSamples = samples(
+      { timeSeconds: 0, position: { x: 0, y: 0.3, z: 0 }, velocity: { x: 0, y: -1, z: 0 } },
+      { timeSeconds: 1, position: { x: 0, y: -0.7, z: 0 }, velocity: { x: 0, y: -1, z: 0 } }
+    );
+
+    expect(findPredictedPlatformContact([
+      { ...validSamples[0]!, position: { x: Number.NaN, y: 0.3, z: 0 } },
+      validSamples[1]!
+    ], surface(), 0.2)).toBeNull();
+    expect(findPredictedPlatformContact(validSamples, surface({ normal: { x: 0, y: 0, z: 0 } }), 0.2)).toBeNull();
+  });
+
+  test('uses the supplied moving and rotated surface snapshot', () => {
+    const rotatedSurface = surface({
+      origin: { x: 2, y: 1, z: 0 },
+      normal: { x: 1, y: 0, z: 0 },
+      right: { x: 0, y: 1, z: 0 },
+      up: { x: 0, y: 0, z: 1 }
+    });
+    const contact = findPredictedPlatformContact(samples(
+      { timeSeconds: 0, position: { x: 3, y: 1, z: 0 }, velocity: { x: -2, y: 0, z: 0 } },
+      { timeSeconds: 1, position: { x: 1, y: 1, z: 0 }, velocity: { x: -2, y: 0, z: 0 } }
+    ), rotatedSurface, 0.2);
+
+    expect(contact).toMatchObject({
+      timeSeconds: 0.4,
+      centerPosition: { x: 2.2, y: 1, z: 0 },
+      contactPoint: { x: 2, y: 1, z: 0 },
+      surface: rotatedSurface
+    });
+  });
+});
