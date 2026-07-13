@@ -71,6 +71,15 @@ export class BallPhysics {
 
     const velocity = this.createServeVelocity(start, tgt, speed);
 
+    return this.serveState(start, velocity);
+  }
+
+  /** Applies a fully generated serve state without depending on serve policy. */
+  serveState(start: Vector3, velocity: Vector3): boolean {
+    if (this.active) {
+      return false;
+    }
+
     this.position.copy(start);
     this.previousPosition.copy(start);
     this.velocity.copy(velocity);

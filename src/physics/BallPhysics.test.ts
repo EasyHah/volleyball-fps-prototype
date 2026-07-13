@@ -69,6 +69,28 @@ describe('BallPhysics', () => {
     expect(ball.velocity.equals(servedVelocity)).toBe(true);
   });
 
+  it('serveState starts only inactive balls and copies fresh physics state', () => {
+    const ball = new BallPhysics();
+    ball.integrate(0.1, { gravity: -9.8, linearDamping: 1 });
+    ball.applyCollision(new Vector3(1, 2, 3), new Vector3());
+    ball.markDead();
+    const start = new Vector3(2, 3, 4);
+    const velocity = new Vector3(-1, 5, 6);
+
+    expect(ball.serveState(start, velocity)).toBe(true);
+    expect(ball.isActive).toBe(true);
+    expect(ball.position.equals(start)).toBe(true);
+    expect(ball.previousPosition.equals(start)).toBe(true);
+    expect(ball.velocity.equals(velocity)).toBe(true);
+    expect(ball.isCoolingDown).toBe(false);
+
+    start.set(99, 99, 99);
+    velocity.set(99, 99, 99);
+    expect(ball.position.equals(start)).toBe(false);
+    expect(ball.velocity.equals(velocity)).toBe(false);
+    expect(ball.serveState(new Vector3(), new Vector3())).toBe(false);
+  });
+
   it('serve is allowed again after the ball is marked dead', () => {
     const random = vi.spyOn(Math, 'random');
     random.mockReturnValue(0.5);
