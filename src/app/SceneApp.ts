@@ -707,6 +707,7 @@ export class SceneApp {
   private updateTrajectoryAssistConfig(): void {
     this.trajectoryAssistConfig.slowMotionScale = this.debugPanel.params.slowMotionScale;
     this.trajectoryAssistConfig.receivingRadius = this.debugPanel.params.trajectoryAssistRadius;
+    this.trajectoryAssistConfig.triggerLeadTime = this.debugPanel.params.trajectoryTriggerLeadTime;
     this.trajectoryAssistConfig.maxFutureSeconds = this.debugPanel.params.trajectoryAssistTime;
   }
 
