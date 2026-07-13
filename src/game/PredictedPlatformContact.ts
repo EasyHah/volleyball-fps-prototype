@@ -48,6 +48,8 @@ const dot = (left: PredictedVector3, right: PredictedVector3): number => (
   left.x * right.x + left.y * right.y + left.z * right.z
 );
 
+const SURFACE_BASIS_ORTHOGONALITY_EPSILON = 1e-6;
+
 const normalize = (value: PredictedVector3): PredictedVector3 | null => {
   const length = Math.hypot(value.x, value.y, value.z);
   if (!Number.isFinite(length) || length <= Number.EPSILON) {
@@ -116,7 +118,14 @@ export function findPredictedPlatformContact(
   const normal = normalize(surface.normal);
   const right = normalize(surface.right);
   const up = normalize(surface.up);
-  if (!normal || !right || !up) {
+  if (
+    !normal
+    || !right
+    || !up
+    || Math.abs(dot(normal, right)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+    || Math.abs(dot(normal, up)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+    || Math.abs(dot(right, up)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+  ) {
     return null;
   }
 
@@ -130,7 +139,7 @@ export function findPredictedPlatformContact(
 
     const startDistance = dot(subtract(start.position, surface.origin), normal) - radius;
     const endDistance = dot(subtract(end.position, surface.origin), normal) - radius;
-    if (startDistance <= 0 || endDistance > 0) {
+    if (startDistance < 0 || endDistance > 0) {
       continue;
     }
 

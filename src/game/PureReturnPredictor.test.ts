@@ -50,10 +50,10 @@ describe('predictPureReturn', () => {
     expect(withIrrelevantAssistFixture).toEqual(baseline);
   });
 
-  test('starts the outgoing trajectory slightly depenetrated and predicts a gravity/damping ground landing', () => {
+  test('starts the outgoing trajectory with the runtime minimum depenetration and predicts a gravity/damping ground landing', () => {
     const result = predictPureReturn(contact(), 0.5, physics(), createGravityTrajectoryPredictor());
 
-    expect(result?.prediction.samples[0]?.position).toEqual({ x: 0, y: 0.122, z: 0 });
+    expect(result?.prediction.samples[0]?.position).toEqual({ x: 0, y: expect.closeTo(0.14), z: 0 });
     expect(result?.prediction.groundLanding).toMatchObject({
       timeSeconds: expect.any(Number),
       position: { x: expect.any(Number), z: expect.any(Number) }
@@ -78,7 +78,7 @@ describe('predictPureReturn', () => {
 
     expect(movedAndRotated?.outgoingVelocity).toEqual({ x: 4, y: 2, z: 1 });
     expect(movedAndRotated?.outgoingVelocity).not.toEqual(horizontal?.outgoingVelocity);
-    expect(movedAndRotated?.prediction.samples[0]?.position).toEqual({ x: 1.122, y: 0, z: 0 });
+    expect(movedAndRotated?.prediction.samples[0]?.position).toEqual({ x: expect.closeTo(1.14), y: 0, z: 0 });
   });
 
   test('returns null for invalid contact, bounce strength, or prediction physics', () => {

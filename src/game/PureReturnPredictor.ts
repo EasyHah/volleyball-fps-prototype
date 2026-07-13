@@ -5,7 +5,8 @@ import type {
   TrajectoryPredictor
 } from './TrajectoryPredictor';
 
-const DEPENETRATION_DISTANCE = 0.002;
+// Match CollisionResolver's minimum push so preview starts outside the tray.
+const DEPENETRATION_DISTANCE = 0.02;
 
 export type PureReturnPhysics = Omit<TrajectoryPredictionInput, 'position' | 'velocity'>;
 

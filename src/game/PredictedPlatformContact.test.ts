@@ -45,6 +45,19 @@ describe('findPredictedPlatformContact', () => {
     expect(parallel).toBeNull();
   });
 
+  test('accepts an approaching ball already touching the radius-offset plane', () => {
+    const contact = findPredictedPlatformContact(samples(
+      { timeSeconds: 3, position: { x: 0, y: 0.2, z: 0 }, velocity: { x: 0, y: -2, z: 0 } },
+      { timeSeconds: 4, position: { x: 0, y: -1.8, z: 0 }, velocity: { x: 0, y: -2, z: 0 } }
+    ), surface(), 0.2);
+
+    expect(contact).toMatchObject({
+      timeSeconds: 3,
+      centerPosition: { x: 0, y: 0.2, z: 0 },
+      contactPoint: { x: 0, y: 0, z: 0 }
+    });
+  });
+
   test('accepts contact inside radius-expanded platform bounds', () => {
     const contact = findPredictedPlatformContact(samples(
       { timeSeconds: 0, position: { x: 1.1, y: 0.3, z: 0.6 }, velocity: { x: 0, y: -1, z: 0 } },
@@ -74,6 +87,8 @@ describe('findPredictedPlatformContact', () => {
       validSamples[1]!
     ], surface(), 0.2)).toBeNull();
     expect(findPredictedPlatformContact(validSamples, surface({ normal: { x: 0, y: 0, z: 0 } }), 0.2)).toBeNull();
+    expect(findPredictedPlatformContact(validSamples, surface({ right: { x: 0, y: 1, z: 0 } }), 0.2)).toBeNull();
+    expect(findPredictedPlatformContact(validSamples, surface({ up: { x: 1, y: 0, z: 1 } }), 0.2)).toBeNull();
   });
 
   test('uses the supplied moving and rotated surface snapshot', () => {
