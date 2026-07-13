@@ -361,6 +361,7 @@ export class SceneApp {
     const deltaSeconds = Math.min(this.clock.getDelta(), MAX_DELTA_SECONDS);
 
     this.update(deltaSeconds);
+    this.trajectoryGuide.update(deltaSeconds);
     this.renderer.render(this.scene, this.camera);
     this.animationFrameId = window.requestAnimationFrame(this.tick);
   };
@@ -909,5 +910,6 @@ export class SceneApp {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.trajectoryGuide.setViewportSize(width, height);
   };
 }

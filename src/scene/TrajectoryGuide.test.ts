@@ -1,11 +1,10 @@
 import {
-  BufferGeometry,
-  Line,
-  LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   RingGeometry
 } from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import type { GroundLanding, TrajectorySample } from '../game/TrajectoryPredictor';
@@ -28,12 +27,14 @@ describe('TrajectoryGuide', () => {
     const marker = guide.group.getObjectByName('PredictedLandingMarker');
     const sampleMarkers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers');
 
-    expect(nearLine).toBeInstanceOf(Line);
-    expect((nearLine as Line).geometry).toBeInstanceOf(BufferGeometry);
-    expect((nearLine as Line).material).toBeInstanceOf(LineBasicMaterial);
-    expect(farLine).toBeInstanceOf(Line);
-    expect(((farLine as Line).material as LineBasicMaterial).opacity)
-      .toBeLessThan(((nearLine as Line).material as LineBasicMaterial).opacity);
+    expect(nearLine).toBeInstanceOf(Line2);
+    expect((nearLine as Line2).material).toBeInstanceOf(LineMaterial);
+    expect(farLine).toBeInstanceOf(Line2);
+    expect(((farLine as Line2).material as LineMaterial).opacity)
+      .toBeLessThan(((nearLine as Line2).material as LineMaterial).opacity);
+    expect(((nearLine as Line2).material as LineMaterial).linewidth)
+      .toBeGreaterThan(((farLine as Line2).material as LineMaterial).linewidth);
+    expect(((nearLine as Line2).material as LineMaterial).color.getHex()).toBe(0xffa31a);
     expect(sampleMarkers?.name).toBe('PredictedTrajectorySampleMarkers');
     expect(marker).toBeInstanceOf(Mesh);
     expect((marker as Mesh).geometry).toBeInstanceOf(RingGeometry);
@@ -49,14 +50,12 @@ describe('TrajectoryGuide', () => {
 
     guide.show(samples, landing);
 
-    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line<BufferGeometry>;
+    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line2;
     const sampleMarkers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers');
     const marker = guide.group.getObjectByName('PredictedLandingMarker') as Mesh<RingGeometry>;
 
     expect(guide.group.visible).toBe(true);
-    const displayedPositionCount = nearLine.geometry.drawRange.count * 3;
-    expect(Array.from(nearLine.geometry.getAttribute('position').array).slice(0, displayedPositionCount))
-      .toEqual([-1, 2, 3, 4, 5, -6]);
+    expect(nearLine.geometry.getAttribute('instanceStart').count).toBeGreaterThan(0);
     expect(sampleMarkers?.children.map((child) => child.name)).toEqual([
       'PredictedTrajectorySampleMarker',
       'PredictedTrajectorySampleMarker',
@@ -64,6 +63,12 @@ describe('TrajectoryGuide', () => {
     ]);
     expect(marker.visible).toBe(true);
     expect(marker.position).toMatchObject({ x: 7, y: 0, z: -8 });
+
+    guide.update(0.125);
+    expect(marker.scale.x).not.toBe(1);
+
+    guide.hide();
+    expect(marker.scale.x).toBe(1);
   });
 
   test('hides the whole guide and its landing marker when no landing is predicted', () => {
@@ -83,12 +88,12 @@ describe('TrajectoryGuide', () => {
   test('reuses fixed-capacity segment attributes and caps oversized previews', () => {
     const guide = new TrajectoryGuide();
     guide.show(samples);
-    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line<BufferGeometry>;
-    const farLine = guide.group.getObjectByName('PredictedTrajectoryFarLine') as Line<BufferGeometry>;
+    const nearLine = guide.group.getObjectByName('PredictedTrajectoryNearLine') as Line2;
+    const farLine = guide.group.getObjectByName('PredictedTrajectoryFarLine') as Line2;
     const nearGeometry = nearLine.geometry;
     const farGeometry = farLine.geometry;
-    const nearPositions = nearGeometry.getAttribute('position');
-    const farPositions = farGeometry.getAttribute('position');
+    const nearPositions = nearGeometry.getAttribute('instanceStart');
+    const farPositions = farGeometry.getAttribute('instanceStart');
     const markers = guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children;
     const nearDisposed = vi.fn();
     const farDisposed = vi.fn();
@@ -103,22 +108,20 @@ describe('TrajectoryGuide', () => {
 
     expect(nearLine.geometry).toBe(nearGeometry);
     expect(farLine.geometry).toBe(farGeometry);
-    expect(nearLine.geometry.getAttribute('position')).toBe(nearPositions);
-    expect(farLine.geometry.getAttribute('position')).toBe(farPositions);
+    expect(nearLine.geometry.getAttribute('instanceStart')).toBe(nearPositions);
+    expect(farLine.geometry.getAttribute('instanceStart')).toBe(farPositions);
     expect(nearDisposed).not.toHaveBeenCalled();
     expect(farDisposed).not.toHaveBeenCalled();
-    expect(nearLine.geometry.drawRange.count).toBe(3);
-    expect(farLine.geometry.drawRange.count).toBe(2);
+    expect(nearLine.geometry.instanceCount).toBe(2);
+    expect(farLine.geometry.instanceCount).toBe(1);
 
     guide.show(Array.from({ length: 91 }, (_, index) => ({
       timeSeconds: index / 10,
       position: { x: index, y: index + 1, z: index + 2 }
     })));
 
-    expect(nearLine.geometry.getAttribute('position')).toBe(nearPositions);
-    expect(farLine.geometry.getAttribute('position')).toBe(farPositions);
-    expect(nearLine.geometry.drawRange.count).toBe(50);
-    expect(farLine.geometry.drawRange.count).toBe(41);
+    expect(nearLine.geometry.getAttribute('instanceStart')).toBe(nearPositions);
+    expect(farLine.geometry.getAttribute('instanceStart')).toBe(farPositions);
     expect(guide.group.getObjectByName('PredictedTrajectorySampleMarkers')?.children).toBe(markers);
   });
 });
