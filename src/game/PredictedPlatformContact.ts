@@ -100,11 +100,12 @@ const isValidSamples = (samples: readonly PredictedTrajectorySample[]): boolean 
  * plane. All values are deliberately plain objects so prediction stays outside
  * of the rendering and collision implementations.
  */
-export function findPredictedPlatformContact(
+const findSurfacePlaneCrossing = (
   samples: readonly PredictedTrajectorySample[],
   surface: PredictedSurfaceSnapshot,
-  radius: number
-): PredictedContact | null {
+  radius: number,
+  requireSurfaceBounds: boolean
+): PredictedContact | null => {
   if (
     samples.length < 2
     || !isValidSamples(samples)
@@ -158,10 +159,10 @@ export function findPredictedPlatformContact(
     const relativeContactPoint = subtract(contactPoint, surface.origin);
     const horizontalOffset = dot(relativeContactPoint, right);
     const verticalOffset = dot(relativeContactPoint, up);
-    if (
+    if (requireSurfaceBounds && (
       Math.abs(horizontalOffset) > surface.width / 2 + radius
       || Math.abs(verticalOffset) > surface.height / 2 + radius
-    ) {
+    )) {
       continue;
     }
 
@@ -177,3 +178,17 @@ export function findPredictedPlatformContact(
 
   return null;
 }
+
+/** Finds the first approaching radius-offset plane crossing without tray extent checks. */
+export const findPredictedSurfacePlaneCrossing = (
+  samples: readonly PredictedTrajectorySample[],
+  surface: PredictedSurfaceSnapshot,
+  radius: number
+): PredictedContact | null => findSurfacePlaneCrossing(samples, surface, radius, false);
+
+/** Finds the first approaching crossing that is physically inside the current tray bounds. */
+export const findPredictedPlatformContact = (
+  samples: readonly PredictedTrajectorySample[],
+  surface: PredictedSurfaceSnapshot,
+  radius: number
+): PredictedContact | null => findSurfacePlaneCrossing(samples, surface, radius, true);

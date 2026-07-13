@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  findPredictedSurfacePlaneCrossing,
   findPredictedPlatformContact,
   type PredictedSurfaceSnapshot,
   type PredictedTrajectorySample
@@ -74,6 +75,15 @@ describe('findPredictedPlatformContact', () => {
     ), surface(), 0.2);
 
     expect(contact).toBeNull();
+  });
+
+  test('finds an out-of-bounds plane crossing for semi-assisted positioning', () => {
+    const contact = findPredictedSurfacePlaneCrossing(samples(
+      { timeSeconds: 0, position: { x: 3, y: 0.3, z: 0 }, velocity: { x: 0, y: -1, z: 0 } },
+      { timeSeconds: 1, position: { x: 3, y: -0.7, z: 0 }, velocity: { x: 0, y: -1, z: 0 } }
+    ), surface(), 0.2);
+
+    expect(contact?.contactPoint).toEqual({ x: 3, y: 0, z: 0 });
   });
 
   test('returns null for non-finite paths and invalid surface geometry', () => {

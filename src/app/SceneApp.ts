@@ -27,7 +27,12 @@ import {
 } from '../game/ManualReceiveControl';
 import { clampToNearCourt } from '../game/NearCourtMovement';
 import { passingTrainingConfig } from '../game/passingTrainingConfig';
-import { findPredictedPlatformContact, type PredictedSurfaceSnapshot, type PredictedTrajectorySample } from '../game/PredictedPlatformContact';
+import {
+  findPredictedPlatformContact,
+  findPredictedSurfacePlaneCrossing,
+  type PredictedSurfaceSnapshot,
+  type PredictedTrajectorySample
+} from '../game/PredictedPlatformContact';
 import { predictPureReturn } from '../game/PureReturnPredictor';
 import { ReceiveModeController } from '../game/ReceiveModeController';
 import { updateSemiAssistedReceive, type ReceiveOffsets } from '../game/SemiAssistedReceiveController';
@@ -453,7 +458,7 @@ export class SceneApp {
     );
 
     this.moveCamera(input.movement, wallDeltaSeconds);
-    if (this.ball.isActive && this.visualLockEnabled) {
+    if (this.ball.isActive && this.visualLockEnabled && !receiveControlActive) {
       this.trackBall(simulationDeltaSeconds);
     }
 
@@ -818,7 +823,7 @@ export class SceneApp {
       this.trajectoryGuide.hide();
       return;
     }
-    const contact = findPredictedPlatformContact(
+    const contact = findPredictedSurfacePlaneCrossing(
       createVelocityBearingSamples(
         prediction,
         this.ball.velocity,
