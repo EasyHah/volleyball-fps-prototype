@@ -109,6 +109,21 @@ describe('ReceiveAssistSystem', () => {
     }).lockedTarget).toEqual({ x: 2, z: 0 });
   });
 
+  test('keeps the initial unreachable movement endpoint after the player advances', () => {
+    const system = createSystem();
+    const locked = system.update({
+      enabled: true,
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.2, playerTarget: { x: 3, z: 0 } }]
+    });
+
+    expect(system.update({
+      enabled: true,
+      player: { x: 0.8, z: 0 },
+      candidates: [{ timeSeconds: 0.1, playerTarget: { x: 3, z: 0 } }]
+    }).movementTarget).toEqual(locked.movementTarget);
+  });
+
   test('reset clears a lock and disables output', () => {
     const system = createSystem();
     system.update({

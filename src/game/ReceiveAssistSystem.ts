@@ -42,6 +42,7 @@ interface SelectedCandidate {
   candidate: ReceiveAssistCandidate;
   target: CourtPosition;
   reachable: boolean;
+  movementTarget: CourtPosition;
 }
 
 const IDLE_RESULT: ReceiveAssistResult = {
@@ -75,7 +76,7 @@ export class ReceiveAssistSystem {
     }
 
     if (this.locked) {
-      return this.preparingResult(input.player, this.locked);
+      return this.preparingResult(this.locked);
     }
 
     if (input.candidates.length === 0) {
@@ -91,28 +92,20 @@ export class ReceiveAssistSystem {
     }
 
     this.locked = selected;
-    return this.preparingResult(input.player, selected);
+    return this.preparingResult(selected);
   }
 
   reset(): void {
     this.locked = null;
   }
 
-  private preparingResult(player: CourtPosition, selected: SelectedCandidate): ReceiveAssistResult {
-    const { target, candidate, reachable } = selected;
-    const distance = distanceBetween(player, target);
-    const maximumDistance = this.config.maximumMoveSpeed * candidate.timeSeconds;
-    const movementTarget = reachable || distance === 0
-      ? { ...target }
-      : {
-        x: player.x + (target.x - player.x) * (maximumDistance / distance),
-        z: player.z + (target.z - player.z) * (maximumDistance / distance)
-      };
+  private preparingResult(selected: SelectedCandidate): ReceiveAssistResult {
+    const { target, reachable } = selected;
 
     return {
       phase: 'preparing',
       lockedTarget: { ...target },
-      movementTarget,
+      movementTarget: { ...selected.movementTarget },
       isUnreachable: !reachable,
       requestTrajectoryAssist: true,
       manualAngleLimit: MANUAL_ANGLE_LIMIT
@@ -122,10 +115,20 @@ export class ReceiveAssistSystem {
   private selectCandidate(player: CourtPosition, candidates: ReceiveAssistCandidate[]): SelectedCandidate {
     const normalized = candidates.map((candidate) => {
       const target = this.clampToBounds(candidate.playerTarget);
+      const distance = distanceBetween(player, target);
+      const maximumDistance = this.config.maximumMoveSpeed * candidate.timeSeconds;
+      const reachable = distance <= maximumDistance;
+      const movementTarget = reachable || distance === 0
+        ? { ...target }
+        : {
+          x: player.x + (target.x - player.x) * (maximumDistance / distance),
+          z: player.z + (target.z - player.z) * (maximumDistance / distance)
+        };
       return {
         candidate,
         target,
-        reachable: distanceBetween(player, target) <= this.config.maximumMoveSpeed * candidate.timeSeconds
+        reachable,
+        movementTarget
       };
     });
     const reachable = normalized.filter((candidate) => candidate.reachable);
