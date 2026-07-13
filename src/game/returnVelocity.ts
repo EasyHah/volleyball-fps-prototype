@@ -11,7 +11,7 @@ export const createReceiveTargetVelocity = (
   control: PlatformControl,
   speed: number
 ): Vector3 => new Vector3(
-  -control.lateralOffset * LATERAL_COMPONENT,
+  -control.inwardRoll * LATERAL_COMPONENT,
   BASE_UPWARD_COMPONENT + control.remotePitch * REMOTE_PITCH_LIFT,
   FORWARD_COMPONENT
 ).normalize().multiplyScalar(speed);

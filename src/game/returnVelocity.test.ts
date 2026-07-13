@@ -3,11 +3,11 @@ import { describe, expect, test } from 'vitest';
 import { createReceiveTargetVelocity } from './returnVelocity';
 
 describe('createReceiveTargetVelocity', () => {
-  test('returns left-side platforms toward the opposite opponent side', () => {
+  test('returns a manually rolled platform toward the opposite opponent side', () => {
     const velocity = createReceiveTargetVelocity({
-      lateralOffset: -0.3,
+      lateralOffset: 0,
       verticalOffset: 0,
-      inwardRoll: 0,
+      inwardRoll: -0.3,
       remotePitch: 0
     }, 8);
 
@@ -16,7 +16,7 @@ describe('createReceiveTargetVelocity', () => {
     expect(velocity.x).toBeGreaterThan(0);
   });
 
-  test('mirrors the lateral return for a right-side platform', () => {
+  test('does not let automatic lateral position change the return direction', () => {
     const velocity = createReceiveTargetVelocity({
       lateralOffset: 0.3,
       verticalOffset: 0,
@@ -24,6 +24,6 @@ describe('createReceiveTargetVelocity', () => {
       remotePitch: 0
     }, 8);
 
-    expect(velocity.x).toBeLessThan(0);
+    expect(velocity.x).toBeCloseTo(0);
   });
 });
