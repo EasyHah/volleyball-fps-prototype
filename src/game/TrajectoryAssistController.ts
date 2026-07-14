@@ -7,6 +7,18 @@ export interface TrajectoryAssistConfig {
   triggerLeadTime?: number;
 }
 
+export interface ReachableTrajectoryAssistCandidate {
+  timeSeconds: number;
+  playerTarget: { x: number; z: number };
+}
+
+export interface ReachableTrajectoryAssistInput {
+  player: { x: number; z: number };
+  candidates: readonly ReachableTrajectoryAssistCandidate[];
+  maximumMoveSpeed: number;
+  captureExtent: number;
+}
+
 const DEFAULT_CONFIG: TrajectoryAssistConfig = {
   slowMotionScale: 0.35,
   receivingRadius: 1,
@@ -25,6 +37,7 @@ export class TrajectoryAssistController {
   private slowMotionEnabled = true;
   private landingGuideEnabled = true;
   private radiusEntryTime: number | null = null;
+  private reachableCandidateTime: number | null = null;
 
   constructor(private readonly config: TrajectoryAssistConfig = DEFAULT_CONFIG) {}
 
@@ -52,6 +65,10 @@ export class TrajectoryAssistController {
     return this.radiusEntryTime;
   }
 
+  get earliestReachableCandidateTime(): number | null {
+    return this.reachableCandidateTime;
+  }
+
   update(prediction: TrajectoryPrediction, trayCenter: TrajectoryVector3): void {
     if (this.active || this.ballEnded || !this.slowMotionEnabled || !this.isValidUpdate(prediction, trayCenter)) {
       return;
@@ -59,6 +76,24 @@ export class TrajectoryAssistController {
 
     this.radiusEntryTime = this.findEarliestRadiusEntryTime(prediction, trayCenter);
     if (this.radiusEntryTime !== null && this.radiusEntryTime <= this.triggerLeadTime + Number.EPSILON * 8) {
+      this.active = true;
+    }
+  }
+
+  updateReachableCandidates(input: ReachableTrajectoryAssistInput): void {
+    if (
+      this.active
+      || !this.ballActive
+      || this.ballEnded
+      || !this.slowMotionEnabled
+      || !this.hasValidSlowMotionScale()
+      || !this.isValidReachableInput(input)
+    ) {
+      return;
+    }
+
+    this.reachableCandidateTime = this.findEarliestReachableCandidateTime(input);
+    if (this.reachableCandidateTime !== null) {
       this.active = true;
     }
   }
@@ -86,6 +121,7 @@ export class TrajectoryAssistController {
 
   clear(): void {
     this.active = false;
+    this.reachableCandidateTime = null;
   }
 
   startBall(): void {
@@ -93,6 +129,7 @@ export class TrajectoryAssistController {
     this.ballEnded = false;
     this.active = false;
     this.radiusEntryTime = null;
+    this.reachableCandidateTime = null;
   }
 
   endBall(): void {
@@ -119,8 +156,42 @@ export class TrajectoryAssistController {
     return Number.isFinite(this.config.slowMotionScale) && this.config.slowMotionScale > 0;
   }
 
+  private isValidReachableInput(input: ReachableTrajectoryAssistInput): boolean {
+    return Number.isFinite(input.player.x)
+      && Number.isFinite(input.player.z)
+      && Number.isFinite(input.maximumMoveSpeed)
+      && input.maximumMoveSpeed >= 0
+      && Number.isFinite(input.captureExtent)
+      && input.captureExtent >= 0
+      && Number.isFinite(this.config.maxFutureSeconds)
+      && this.config.maxFutureSeconds >= 0
+      && input.candidates.every((candidate) => (
+        Number.isFinite(candidate.timeSeconds)
+        && candidate.timeSeconds >= 0
+        && Number.isFinite(candidate.playerTarget.x)
+        && Number.isFinite(candidate.playerTarget.z)
+      ));
+  }
+
   private get triggerLeadTime(): number {
     return this.config.triggerLeadTime ?? DEFAULT_CONFIG.triggerLeadTime ?? 0.25;
+  }
+
+  private findEarliestReachableCandidateTime(input: ReachableTrajectoryAssistInput): number | null {
+    const reachable = input.candidates
+      .filter((candidate) => candidate.timeSeconds <= this.config.maxFutureSeconds)
+      .filter((candidate) => {
+        const distance = Math.hypot(
+          candidate.playerTarget.x - input.player.x,
+          candidate.playerTarget.z - input.player.z
+        );
+        return distance <= input.maximumMoveSpeed * candidate.timeSeconds
+          + input.captureExtent
+          + Number.EPSILON;
+      })
+      .sort((left, right) => left.timeSeconds - right.timeSeconds);
+
+    return reachable[0]?.timeSeconds ?? null;
   }
 
   private findEarliestRadiusEntryTime(

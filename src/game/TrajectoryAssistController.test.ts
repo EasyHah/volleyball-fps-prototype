@@ -159,6 +159,76 @@ describe('TrajectoryAssistController', () => {
     expect(controller.isLandingGuideEnabled).toBe(false);
   });
 
+  test('activates full-assist bullet time when a candidate is theoretically reachable', () => {
+    const controller = new TrajectoryAssistController({
+      slowMotionScale: 0.35,
+      receivingRadius: 1,
+      maxFutureSeconds: 1.5,
+      triggerLeadTime: 0.25
+    });
+    controller.startBall();
+
+    controller.updateReachableCandidates({
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.5, playerTarget: { x: 2.7, z: 0 } }],
+      maximumMoveSpeed: 5,
+      captureExtent: 0.25
+    });
+
+    expect(controller.earliestReachableCandidateTime).toBeCloseTo(0.5);
+    expect(controller.isActive).toBe(true);
+    expect(controller.effectiveTimeScale).toBe(0.35);
+  });
+
+  test('does not activate full-assist bullet time when the candidate is beyond move reach plus capture extent', () => {
+    const controller = new TrajectoryAssistController();
+    controller.startBall();
+
+    controller.updateReachableCandidates({
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.5, playerTarget: { x: 2.76, z: 0 } }],
+      maximumMoveSpeed: 5,
+      captureExtent: 0.25
+    });
+
+    expect(controller.earliestReachableCandidateTime).toBeNull();
+    expect(controller.isActive).toBe(false);
+  });
+
+  test('full-assist reachable trigger respects horizon, parent preference, and ball lifecycle', () => {
+    const controller = new TrajectoryAssistController({
+      slowMotionScale: 0.35,
+      receivingRadius: 1,
+      maxFutureSeconds: 1.5
+    });
+
+    controller.updateReachableCandidates({
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }],
+      maximumMoveSpeed: 5,
+      captureExtent: 0
+    });
+    expect(controller.isActive).toBe(false);
+
+    controller.startBall();
+    controller.updateReachableCandidates({
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 1.6, playerTarget: { x: 1, z: 0 } }],
+      maximumMoveSpeed: 5,
+      captureExtent: 0
+    });
+    expect(controller.isActive).toBe(false);
+
+    controller.setSlowMotionEnabled(false);
+    controller.updateReachableCandidates({
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }],
+      maximumMoveSpeed: 5,
+      captureExtent: 0
+    });
+    expect(controller.isActive).toBe(false);
+  });
+
   test('does not reactivate after the ball ends until a new ball starts', () => {
     const controller = new TrajectoryAssistController();
     const incoming = prediction([
