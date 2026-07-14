@@ -23,6 +23,27 @@ export interface TargetedReceiveVelocityInput {
   verticalAngle: number;
 }
 
+export interface LandingBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface AssistedReturnVelocityInput extends TargetedReceiveVelocityInput {
+  legalLanding: LandingBounds;
+  goodScoreRadius: number;
+  residual: { lateral: number; depth: number };
+  residualErrorScale: number;
+  manualCorrectionRange: number;
+}
+
+export interface AssistedReturnSolution {
+  velocity: Vector3;
+  landing: { x: number; z: number };
+  requestedLanding: { x: number; z: number };
+}
+
 const clamp = (value: number, min: number, max: number): number => (
   Math.min(max, Math.max(min, value))
 );
@@ -30,6 +51,40 @@ const clamp = (value: number, min: number, max: number): number => (
 const isFinitePoint = (point: { x: number; z: number }): boolean => (
   Number.isFinite(point.x) && Number.isFinite(point.z)
 );
+
+const isFiniteBounds = (bounds: LandingBounds): boolean => (
+  Number.isFinite(bounds.minX)
+  && Number.isFinite(bounds.maxX)
+  && Number.isFinite(bounds.minZ)
+  && Number.isFinite(bounds.maxZ)
+  && bounds.minX <= bounds.maxX
+  && bounds.minZ <= bounds.maxZ
+);
+
+const clampLanding = (point: { x: number; z: number }, bounds: LandingBounds): { x: number; z: number } => ({
+  x: clamp(point.x, bounds.minX, bounds.maxX),
+  z: clamp(point.z, bounds.minZ, bounds.maxZ)
+});
+
+const clipToGoodLegalLanding = (
+  requested: { x: number; z: number },
+  target: { x: number; z: number },
+  bounds: LandingBounds,
+  goodScoreRadius: number
+): { x: number; z: number } => {
+  const legal = clampLanding(requested, bounds);
+  const deltaX = legal.x - target.x;
+  const deltaZ = legal.z - target.z;
+  const distance = Math.hypot(deltaX, deltaZ);
+  if (distance <= goodScoreRadius || distance <= Number.EPSILON) {
+    return legal;
+  }
+
+  return clampLanding({
+    x: target.x + deltaX / distance * goodScoreRadius,
+    z: target.z + deltaZ / distance * goodScoreRadius
+  }, bounds);
+};
 
 const displacementFactor = (linearDamping: number, timeSeconds: number): {
   velocity: number;
@@ -123,4 +178,57 @@ export const createTargetedReceiveVelocity = (
     deltaZ / factor.velocity
   );
   return velocity.toArray().every(Number.isFinite) ? velocity : null;
+};
+
+export const solveAssistedReturnVelocity = (
+  input: AssistedReturnVelocityInput
+): AssistedReturnSolution | null => {
+  if (
+    !isFinitePoint(input.origin)
+    || !Number.isFinite(input.origin.y)
+    || !isFinitePoint(input.target)
+    || !isFiniteBounds(input.legalLanding)
+    || !Number.isFinite(input.goodScoreRadius)
+    || input.goodScoreRadius < 0
+    || !Number.isFinite(input.residual.lateral)
+    || !Number.isFinite(input.residual.depth)
+    || !Number.isFinite(input.residualErrorScale)
+    || input.residualErrorScale < 0
+    || !Number.isFinite(input.manualCorrectionRange)
+    || input.manualCorrectionRange < 0
+  ) {
+    return null;
+  }
+
+  const baseDeltaX = input.target.x - input.origin.x;
+  const baseDeltaZ = input.target.z - input.origin.z;
+  const baseDistance = Math.hypot(baseDeltaX, baseDeltaZ);
+  const forwardX = baseDistance > Number.EPSILON ? baseDeltaX / baseDistance : 0;
+  const forwardZ = baseDistance > Number.EPSILON ? baseDeltaZ / baseDistance : -1;
+  const rightX = -forwardZ;
+  const rightZ = forwardX;
+  const horizontalScale = clamp(input.horizontalAngle / FULL_ASSIST_MANUAL_ANGLE_LIMIT, -1, 1);
+  const verticalScale = clamp(input.verticalAngle / FULL_ASSIST_MANUAL_ANGLE_LIMIT, -1, 1);
+  const lateralOffset = input.residual.lateral * input.residualErrorScale
+    - horizontalScale * input.manualCorrectionRange;
+  const depthOffset = input.residual.depth * input.residualErrorScale
+    + verticalScale * input.manualCorrectionRange;
+  const requestedLanding = {
+    x: input.target.x + rightX * lateralOffset + forwardX * depthOffset,
+    z: input.target.z + rightZ * lateralOffset + forwardZ * depthOffset
+  };
+  const landing = clipToGoodLegalLanding(
+    requestedLanding,
+    input.target,
+    input.legalLanding,
+    input.goodScoreRadius
+  );
+  const velocity = createTargetedReceiveVelocity({
+    ...input,
+    target: landing,
+    horizontalAngle: 0,
+    verticalAngle: 0
+  });
+
+  return velocity === null ? null : { velocity, landing, requestedLanding };
 };

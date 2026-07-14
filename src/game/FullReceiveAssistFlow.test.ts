@@ -13,7 +13,7 @@ import {
 import { passingTrainingConfig } from './passingTrainingConfig';
 import { FIXED_SERVE_PRESETS } from './ServePresets';
 import { createGravityTrajectoryPredictor } from './TrajectoryPredictor';
-import { createTargetedReceiveVelocity } from './returnVelocity';
+import { solveAssistedReturnVelocity } from './returnVelocity';
 import { resolveBallSurfaceCollision } from '../physics/CollisionResolver';
 
 const GRAVITY = -9.8;
@@ -99,16 +99,21 @@ describe('full receive assist prediction-to-collision contract', () => {
         new Vector3(movedSurface.normal.x, movedSurface.normal.y, movedSurface.normal.z),
         BALL_RADIUS
       );
-      const targetVelocity = createTargetedReceiveVelocity({
+      const targetSolution = solveAssistedReturnVelocity({
         origin: assistedOrigin,
         target: passingTrainingConfig.defaultTarget,
+        legalLanding: passingTrainingConfig.legalLanding,
+        goodScoreRadius: passingTrainingConfig.landing.goodScoreDistance,
+        residual: { lateral: 0, depth: 0 },
+        residualErrorScale: 0.65,
+        manualCorrectionRange: 0.85,
         gravity: GRAVITY,
         linearDamping: DAMPING,
         ballRadius: BALL_RADIUS,
         horizontalAngle: 0,
         verticalAngle: 0
       });
-      expect(targetVelocity).not.toBeNull();
+      expect(targetSolution).not.toBeNull();
       const collision = resolveBallSurfaceCollision({
         previousPosition: new Vector3(start.position.x, start.position.y, start.position.z),
         nextPosition: new Vector3(end.position.x, end.position.y, end.position.z),
@@ -124,7 +129,7 @@ describe('full receive assist prediction-to-collision contract', () => {
           height: movedSurface.height
         },
         params: { bounceStrength: 0.85, assistCorrection: 1 },
-        assistedTargetVelocity: targetVelocity!
+        assistedTargetVelocity: targetSolution!.velocity
       });
 
       expect(collision.hit).toBe(true);
@@ -152,10 +157,11 @@ describe('full receive assist prediction-to-collision contract', () => {
       expect(landing!.position.x).toBeLessThanOrEqual(passingTrainingConfig.legalLanding.maxX);
       expect(landing!.position.z).toBeGreaterThanOrEqual(passingTrainingConfig.legalLanding.minZ);
       expect(landing!.position.z).toBeLessThanOrEqual(passingTrainingConfig.legalLanding.maxZ);
-      expect(Math.hypot(
+      const targetDistance = Math.hypot(
         landing!.position.x - passingTrainingConfig.defaultTarget.x,
         landing!.position.z - passingTrainingConfig.defaultTarget.z
-      )).toBeLessThan(0.15);
+      );
+      expect(targetDistance).toBeLessThanOrEqual(passingTrainingConfig.landing.goodScoreDistance);
     }
   );
 });
