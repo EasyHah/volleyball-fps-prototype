@@ -25,6 +25,8 @@ export interface ReceiveAssistConfig {
 
 export interface ReceiveAssistUpdate {
   enabled: boolean;
+  bulletTimeActive: boolean;
+  captureExtent: number;
   player: CourtPosition;
   candidates: ReceiveAssistCandidate[];
   deltaSeconds?: number;
@@ -72,7 +74,13 @@ export class ReceiveAssistSystem {
   constructor(private readonly config: ReceiveAssistConfig) {}
 
   update(input: ReceiveAssistUpdate): ReceiveAssistResult {
-    if (!input.enabled || !this.ballActive || !this.isValidConfig() || !this.isValidInput(input)) {
+    if (
+      !input.enabled
+      || !input.bulletTimeActive
+      || !this.ballActive
+      || !this.isValidConfig()
+      || !this.isValidInput(input)
+    ) {
       this.reset();
       return { ...IDLE_RESULT };
     }
@@ -86,7 +94,7 @@ export class ReceiveAssistSystem {
       return { ...IDLE_RESULT };
     }
 
-    const selected = this.selectCandidate(input.player, input.candidates);
+    const selected = this.selectCandidate(input.player, input.candidates, input.captureExtent);
     this.locked = selected;
     return this.lockedResult(selected);
   }
@@ -107,15 +115,14 @@ export class ReceiveAssistSystem {
 
   private lockedResult(selected: SelectedCandidate): ReceiveAssistResult {
     const { target, reachable } = selected;
-    const preparing = selected.candidate.timeSeconds <= this.config.activationLeadSeconds;
 
     return {
-      phase: preparing ? 'preparing' : 'eligible',
+      phase: 'preparing',
       lockedTarget: { ...target },
       movementTarget: { ...selected.movementTarget },
       isUnreachable: !reachable,
-      requestTrajectoryAssist: preparing,
-      manualAngleLimit: preparing ? FULL_ASSIST_MANUAL_ANGLE_LIMIT : 0
+      requestTrajectoryAssist: false,
+      manualAngleLimit: FULL_ASSIST_MANUAL_ANGLE_LIMIT
     };
   }
 
@@ -147,13 +154,17 @@ export class ReceiveAssistSystem {
     }
   }
 
-  private selectCandidate(player: CourtPosition, candidates: ReceiveAssistCandidate[]): SelectedCandidate {
+  private selectCandidate(
+    player: CourtPosition,
+    candidates: ReceiveAssistCandidate[],
+    captureExtent: number
+  ): SelectedCandidate {
     const normalized = candidates.map((candidate) => {
       const desiredTarget = { ...candidate.playerTarget };
       const target = this.clampToBounds(desiredTarget);
       const desiredDistance = distanceBetween(player, desiredTarget);
       const movementDistance = distanceBetween(player, target);
-      const maximumDistance = this.config.maximumMoveSpeed * candidate.timeSeconds;
+      const maximumDistance = this.config.maximumMoveSpeed * candidate.timeSeconds + captureExtent;
       const insideCourt = target.x === desiredTarget.x && target.z === desiredTarget.z;
       const reachable = insideCourt && desiredDistance <= maximumDistance;
       const movementTarget = movementDistance <= maximumDistance || movementDistance === 0
@@ -208,6 +219,8 @@ export class ReceiveAssistSystem {
     return isFinitePosition(input.player)
       && (input.deltaSeconds === undefined
         || (Number.isFinite(input.deltaSeconds) && input.deltaSeconds >= 0))
+      && Number.isFinite(input.captureExtent)
+      && input.captureExtent >= 0
       && input.candidates.every((candidate) => (
         Number.isFinite(candidate.timeSeconds)
         && candidate.timeSeconds >= 0

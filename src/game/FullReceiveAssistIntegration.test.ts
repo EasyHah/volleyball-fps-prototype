@@ -193,7 +193,7 @@ describe('full receive assist integration helpers', () => {
 
   test.each([
     [result({ phase: 'idle' }), null],
-    [result({ phase: 'eligible' }), 'Ready'],
+    [result({ phase: 'eligible' }), null],
     [result({ phase: 'preparing' }), 'Preparing'],
     [result({ phase: 'preparing', isUnreachable: true }), 'Unreachable']
   ])('maps receive state to its user-facing status', (output, expected) => {

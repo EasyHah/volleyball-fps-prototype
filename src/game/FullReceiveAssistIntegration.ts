@@ -258,10 +258,7 @@ export const getReceiveAssistStatus = (
   if (result.isUnreachable) {
     return 'Unreachable';
   }
-  if (result.phase === 'preparing') {
-    return 'Preparing';
-  }
-  return result.phase === 'eligible' ? 'Ready' : null;
+  return result.phase === 'preparing' ? 'Preparing' : null;
 };
 
 export const lockFullReceiveContactPoint = (

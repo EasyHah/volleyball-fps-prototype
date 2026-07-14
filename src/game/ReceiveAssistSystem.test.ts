@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest';
 import { ReceiveAssistSystem } from './ReceiveAssistSystem';
 
 const bounds = { minX: -4, maxX: 4, minZ: -3, maxZ: 3 };
+const activeAssist = { enabled: true, bulletTimeActive: true, captureExtent: 0 };
+const preBulletAssist = { enabled: true, bulletTimeActive: false, captureExtent: 0 };
 
 const createSystem = () => new ReceiveAssistSystem({
   activationLeadSeconds: 0.6,
@@ -19,7 +21,7 @@ const createStartedSystem = () => {
 describe('ReceiveAssistSystem', () => {
   test('selects the closest reachable candidate and breaks ties by earlier contact', () => {
     const result = createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [
         { timeSeconds: 0.6, playerTarget: { x: -2, z: 0 } },
@@ -33,14 +35,14 @@ describe('ReceiveAssistSystem', () => {
       lockedTarget: { x: 0, z: 1 },
       movementTarget: { x: 0, z: 1 },
       isUnreachable: false,
-      requestTrajectoryAssist: true,
+      requestTrajectoryAssist: false,
       manualAngleLimit: 0.12
     });
   });
 
   test('stays idle when there are no candidates', () => {
     expect(createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: []
     })).toEqual({
@@ -53,65 +55,67 @@ describe('ReceiveAssistSystem', () => {
     });
   });
 
-  test('locks and exposes early movement while the selected contact is still Ready', () => {
+  test('stays idle before bullet time even when a reachable candidate exists', () => {
     expect(createStartedSystem().update({
-      enabled: true,
+      ...preBulletAssist,
       player: { x: 0, z: 0 },
-      candidates: [{ timeSeconds: 0.61, playerTarget: { x: 1, z: 0 } }]
+      candidates: [{ timeSeconds: 1.2, playerTarget: { x: 1, z: 0 } }]
     })).toEqual({
-      phase: 'eligible',
-      lockedTarget: { x: 1, z: 0 },
-      movementTarget: { x: 1, z: 0 },
+      phase: 'idle',
+      lockedTarget: null,
+      movementTarget: null,
       isUnreachable: false,
       requestTrajectoryAssist: false,
       manualAngleLimit: 0
     });
   });
 
-  test('moves toward one early lock before transitioning to preparation', () => {
-    const system = createStartedSystem();
-    const ready = system.update({
-      enabled: true,
+  test('enters preparing only after bullet time is active', () => {
+    expect(createStartedSystem().update({
+      ...activeAssist,
       player: { x: 0, z: 0 },
-      candidates: [{ timeSeconds: 1.2, playerTarget: { x: 4, z: 0 } }]
-    });
-    const preparing = system.update({
-      enabled: true,
-      player: { x: 2, z: 0 },
-      candidates: [{ timeSeconds: 0.6, playerTarget: { x: 4, z: 0 } }]
-    });
-
-    expect(ready).toMatchObject({
-      phase: 'eligible',
-      lockedTarget: { x: 4, z: 0 },
-      movementTarget: { x: 4, z: 0 }
-    });
-    expect(preparing).toMatchObject({
+      candidates: [{ timeSeconds: 1.2, playerTarget: { x: 1, z: 0 } }]
+    })).toEqual({
       phase: 'preparing',
-      lockedTarget: { x: 4, z: 0 },
-      requestTrajectoryAssist: true
+      lockedTarget: { x: 1, z: 0 },
+      movementTarget: { x: 1, z: 0 },
+      isUnreachable: false,
+      requestTrajectoryAssist: false,
+      manualAngleLimit: 0.12
     });
   });
 
-  test('counts down an early lock through a temporary prediction gap', () => {
+  test('treats platform capture extent as reachable after bullet time starts', () => {
+    expect(createStartedSystem().update({
+      ...activeAssist,
+      captureExtent: 0.25,
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.5, playerTarget: { x: 2.7, z: 0 } }]
+    })).toMatchObject({
+      phase: 'preparing',
+      isUnreachable: false
+    });
+  });
+
+  test('does not expose a pre-bullet movement target through a temporary prediction gap', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...preBulletAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.7, playerTarget: { x: 1, z: 0 } }]
     });
 
     expect(system.update({
-      enabled: true,
+      ...preBulletAssist,
       player: { x: 0, z: 0 },
       candidates: [],
       deltaSeconds: 0.11
-    })).toMatchObject({ phase: 'preparing', lockedTarget: { x: 1, z: 0 } });
+    })).toMatchObject({ phase: 'idle', lockedTarget: null, movementTarget: null });
   });
 
   test('keeps an out-of-court target unreachable and moves only to the court boundary', () => {
     const result = createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 3.5, z: 0 },
       candidates: [{ timeSeconds: 0.6, playerTarget: { x: 8, z: 0 } }]
     });
@@ -123,7 +127,7 @@ describe('ReceiveAssistSystem', () => {
 
   test('uses the nearest desired target and limits movement when every candidate is unreachable', () => {
     const result = createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [
         { timeSeconds: 0.2, playerTarget: { x: 3, z: 0 } },
@@ -136,14 +140,14 @@ describe('ReceiveAssistSystem', () => {
       lockedTarget: { x: 3, z: 0 },
       movementTarget: { x: 1, z: 0 },
       isUnreachable: true,
-      requestTrajectoryAssist: true,
+      requestTrajectoryAssist: false,
       manualAngleLimit: 0.12
     });
   });
 
   test('prefers a reachable candidate over a closer unreachable candidate', () => {
     expect(createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [
         { timeSeconds: 0.1, playerTarget: { x: 0.75, z: 0 } },
@@ -158,13 +162,13 @@ describe('ReceiveAssistSystem', () => {
   test('retains a locked target when a later update offers a closer candidate', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 2, z: 0 } }]
     });
 
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.2, playerTarget: { x: 0.1, z: 0 } }]
     }).lockedTarget).toEqual({ x: 2, z: 0 });
@@ -173,13 +177,13 @@ describe('ReceiveAssistSystem', () => {
   test('keeps the initial unreachable movement endpoint after the player advances', () => {
     const system = createStartedSystem();
     const locked = system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.2, playerTarget: { x: 3, z: 0 } }]
     });
 
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0.8, z: 0 },
       candidates: [{ timeSeconds: 0.1, playerTarget: { x: 3, z: 0 } }]
     }).movementTarget).toEqual(locked.movementTarget);
@@ -188,14 +192,14 @@ describe('ReceiveAssistSystem', () => {
   test('reset clears a lock and disables output', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     });
     system.reset();
 
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: []
     }).phase).toBe('idle');
@@ -204,21 +208,24 @@ describe('ReceiveAssistSystem', () => {
   test('disabling clears an existing lock', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     });
 
     expect(system.update({
       enabled: false,
+      bulletTimeActive: true,
+      captureExtent: 0,
       player: { x: 0, z: 0 },
       candidates: []
     })).toMatchObject({ phase: 'idle', lockedTarget: null });
   });
 
   test.each([
-    { enabled: true, player: { x: Number.NaN, z: 0 }, candidates: [] },
-    { enabled: true, player: { x: 0, z: 0 }, candidates: [{ timeSeconds: Infinity, playerTarget: { x: 0, z: 0 } }] }
+    { ...activeAssist, player: { x: Number.NaN, z: 0 }, candidates: [] },
+    { ...activeAssist, player: { x: 0, z: 0 }, candidates: [{ timeSeconds: Infinity, playerTarget: { x: 0, z: 0 } }] },
+    { ...activeAssist, captureExtent: Number.NaN, player: { x: 0, z: 0 }, candidates: [] }
   ])('returns a safe idle result for invalid player or candidate input', (input) => {
     expect(createStartedSystem().update(input)).toMatchObject({
       phase: 'idle',
@@ -236,7 +243,7 @@ describe('ReceiveAssistSystem', () => {
     system.startBall();
 
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     })).toMatchObject({ phase: 'idle', movementTarget: null, lockedTarget: null });
@@ -244,7 +251,7 @@ describe('ReceiveAssistSystem', () => {
 
   test('locks exactly on the activation boundary and treats exact range as reachable', () => {
     expect(createStartedSystem().update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.6, playerTarget: { x: 3, z: 0 } }]
     })).toMatchObject({
@@ -257,19 +264,19 @@ describe('ReceiveAssistSystem', () => {
   test('keeps a lock when the next prediction temporarily has no candidates', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     });
 
-    expect(system.update({ enabled: true, player: { x: 0, z: 0 }, candidates: [] }))
+    expect(system.update({ ...activeAssist, player: { x: 0, z: 0 }, candidates: [] }))
       .toMatchObject({ phase: 'preparing', lockedTarget: { x: 1, z: 0 } });
   });
 
   test('does not relock the outgoing ball after the receive ends, but a new ball can lock', () => {
     const system = createStartedSystem();
     const update = {
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     };
@@ -285,18 +292,18 @@ describe('ReceiveAssistSystem', () => {
   test('invalid input clears an existing lock for the active ball', () => {
     const system = createStartedSystem();
     system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.5, playerTarget: { x: 1, z: 0 } }]
     });
 
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: Number.NaN, z: 0 },
       candidates: []
     })).toMatchObject({ phase: 'idle', lockedTarget: null });
     expect(system.update({
-      enabled: true,
+      ...activeAssist,
       player: { x: 0, z: 0 },
       candidates: []
     }).phase).toBe('idle');
