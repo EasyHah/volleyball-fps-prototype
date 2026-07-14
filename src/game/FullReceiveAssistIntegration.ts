@@ -12,6 +12,7 @@ import type {
   ReceiveAssistResult
 } from './ReceiveAssistSystem';
 import type { TrajectoryPrediction, TrajectoryVector3 } from './TrajectoryPredictor';
+import type { NormalizedContact } from './TrainingAssessment';
 
 export interface AdaptedFullReceiveAssistCandidate {
   candidate: ReceiveAssistCandidate;
@@ -307,6 +308,13 @@ export const isFullReceiveCollisionAssistActive = (
   phase: ReceiveAssistPhase,
   armsReady: boolean
 ): boolean => phase === 'preparing' && armsReady;
+
+export const createFullAssistResidualFromContact = (
+  contact: NormalizedContact | null
+): { lateral: number; depth: number } => ({
+  lateral: contact?.x ?? 0,
+  depth: contact?.y ?? 0
+});
 
 export const getReceiveAssistStatus = (
   result: ReceiveAssistResult

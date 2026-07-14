@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   adaptFullReceiveAssistCandidate,
+  createFullAssistResidualFromContact,
   getFullReceiveAssistPredictionHorizon,
   getPlatformGroundCaptureExtent,
   getReceiveAssistStatus,
@@ -226,6 +227,14 @@ describe('full receive assist integration helpers', () => {
   test('rejects invalid platform capture inputs', () => {
     expect(getPlatformGroundCaptureExtent({ ...surface, width: 0 }, 0.12)).toBeNull();
     expect(getPlatformGroundCaptureExtent(surface, Number.NaN)).toBeNull();
+  });
+
+  test('converts platform contact offset into target-relative residual error', () => {
+    expect(createFullAssistResidualFromContact({ x: 0.5, y: -0.25 })).toEqual({
+      lateral: 0.5,
+      depth: -0.25
+    });
+    expect(createFullAssistResidualFromContact(null)).toEqual({ lateral: 0, depth: 0 });
   });
 
   test('enables collision assistance only for a ready full-assist platform', () => {
