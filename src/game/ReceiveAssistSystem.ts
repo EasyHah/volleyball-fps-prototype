@@ -1,3 +1,5 @@
+import { FULL_ASSIST_MANUAL_ANGLE_LIMIT } from './ReceiveAssistPose';
+
 export interface CourtPosition {
   x: number;
   z: number;
@@ -54,8 +56,6 @@ const IDLE_RESULT: ReceiveAssistResult = {
   manualAngleLimit: 0
 };
 
-const MANUAL_ANGLE_LIMIT = 0.12;
-
 const isFinitePosition = (position: CourtPosition): boolean => (
   Number.isFinite(position.x) && Number.isFinite(position.z)
 );
@@ -66,11 +66,12 @@ const distanceBetween = (from: CourtPosition, to: CourtPosition): number => (
 
 export class ReceiveAssistSystem {
   private locked: SelectedCandidate | null = null;
+  private ballActive = false;
 
   constructor(private readonly config: ReceiveAssistConfig) {}
 
   update(input: ReceiveAssistUpdate): ReceiveAssistResult {
-    if (!input.enabled || !this.isValidConfig() || !this.isValidInput(input)) {
+    if (!input.enabled || !this.ballActive || !this.isValidConfig() || !this.isValidInput(input)) {
       this.reset();
       return { ...IDLE_RESULT };
     }
@@ -99,6 +100,16 @@ export class ReceiveAssistSystem {
     this.locked = null;
   }
 
+  startBall(): void {
+    this.ballActive = true;
+    this.reset();
+  }
+
+  endBall(): void {
+    this.ballActive = false;
+    this.reset();
+  }
+
   private preparingResult(selected: SelectedCandidate): ReceiveAssistResult {
     const { target, reachable } = selected;
 
@@ -108,25 +119,28 @@ export class ReceiveAssistSystem {
       movementTarget: { ...selected.movementTarget },
       isUnreachable: !reachable,
       requestTrajectoryAssist: true,
-      manualAngleLimit: MANUAL_ANGLE_LIMIT
+      manualAngleLimit: FULL_ASSIST_MANUAL_ANGLE_LIMIT
     };
   }
 
   private selectCandidate(player: CourtPosition, candidates: ReceiveAssistCandidate[]): SelectedCandidate {
     const normalized = candidates.map((candidate) => {
-      const target = this.clampToBounds(candidate.playerTarget);
-      const distance = distanceBetween(player, target);
+      const desiredTarget = { ...candidate.playerTarget };
+      const target = this.clampToBounds(desiredTarget);
+      const desiredDistance = distanceBetween(player, desiredTarget);
+      const movementDistance = distanceBetween(player, target);
       const maximumDistance = this.config.maximumMoveSpeed * candidate.timeSeconds;
-      const reachable = distance <= maximumDistance;
-      const movementTarget = reachable || distance === 0
+      const insideCourt = target.x === desiredTarget.x && target.z === desiredTarget.z;
+      const reachable = insideCourt && desiredDistance <= maximumDistance;
+      const movementTarget = movementDistance <= maximumDistance || movementDistance === 0
         ? { ...target }
         : {
-          x: player.x + (target.x - player.x) * (maximumDistance / distance),
-          z: player.z + (target.z - player.z) * (maximumDistance / distance)
+          x: player.x + (target.x - player.x) * (maximumDistance / movementDistance),
+          z: player.z + (target.z - player.z) * (maximumDistance / movementDistance)
         };
       return {
         candidate,
-        target,
+        target: desiredTarget,
         reachable,
         movementTarget
       };

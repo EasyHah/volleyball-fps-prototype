@@ -159,7 +159,7 @@ input {
 .adjust-target-button {
   position: absolute;
   right: 16px;
-  bottom: 224px;
+  bottom: 276px;
   z-index: 10;
   min-width: 112px;
   padding: 8px 12px;
@@ -181,7 +181,8 @@ input {
 .serve-settings {
   position: absolute;
   top: 16px;
-  right: 16px;
+  right: auto;
+  left: 352px;
   z-index: 10;
   width: min(280px, calc(100vw - 32px));
   padding: 12px;
@@ -246,11 +247,32 @@ input {
 .assist-controls {
   position: absolute;
   right: 16px;
-  bottom: 84px;
+  bottom: 100px;
   z-index: 10;
   display: grid;
   gap: 8px;
   width: min(180px, calc(100vw - 32px));
+}
+
+.receive-assist-status {
+  position: absolute;
+  right: 204px;
+  bottom: 100px;
+  z-index: 10;
+  margin: 0;
+  padding: 5px 9px;
+  color: #fff3bd;
+  background: rgba(89, 53, 8, 0.84);
+  border: 1px solid rgba(255, 207, 92, 0.72);
+  border-radius: 999px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  font-size: 0.75rem;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.receive-assist-status[hidden] {
+  display: none;
 }
 
 .assist-button {
@@ -417,6 +439,11 @@ input {
     width: auto;
   }
 
+  .adjust-target-button {
+    right: 12px;
+    bottom: 178px;
+  }
+
   .serve-options {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
@@ -441,6 +468,11 @@ input {
     width: min(180px, calc(100vw - 24px));
     max-height: 124px;
     overflow-y: auto;
+  }
+
+  .receive-assist-status {
+    right: 12px;
+    bottom: 142px;
   }
 }
 

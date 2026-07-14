@@ -229,4 +229,16 @@ describe('TrajectoryAssistController', () => {
     expect(controller.isActive).toBe(false);
     expect(controller.effectiveTimeScale).toBe(1);
   });
+
+  test('prepares slow motion without showing a disabled landing guide', () => {
+    const controller = new TrajectoryAssistController();
+    controller.setLandingGuideEnabled(false);
+    controller.startBall();
+
+    controller.requestPreparation();
+
+    expect(controller.isActive).toBe(true);
+    expect(controller.effectiveTimeScale).toBe(0.35);
+    expect(controller.shouldShowGuide).toBe(false);
+  });
 });

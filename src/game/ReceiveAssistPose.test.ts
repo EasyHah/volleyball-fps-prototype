@@ -33,4 +33,22 @@ describe('full assist platform pose', () => {
       remotePitch: FULL_ASSIST_STANDARD_PITCH
     });
   });
+
+  test('clamps both adjustment directions symmetrically', () => {
+    expect(createFullAssistPlatformPose({ horizontalAngle: -1, verticalAngle: 1 })).toEqual({
+      lateralOffset: 0,
+      verticalOffset: 0,
+      inwardRoll: -FULL_ASSIST_MANUAL_ANGLE_LIMIT,
+      remotePitch: FULL_ASSIST_STANDARD_PITCH + FULL_ASSIST_MANUAL_ANGLE_LIMIT
+    });
+  });
+
+  test('treats infinite adjustment as invalid', () => {
+    expect(createFullAssistPlatformPose({ horizontalAngle: 0, verticalAngle: Infinity })).toEqual({
+      lateralOffset: 0,
+      verticalOffset: 0,
+      inwardRoll: 0,
+      remotePitch: FULL_ASSIST_STANDARD_PITCH
+    });
+  });
 });

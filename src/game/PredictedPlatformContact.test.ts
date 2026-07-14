@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  findPredictedCenteredPlatformContact,
   findPredictedSurfacePlaneCrossing,
   findPredictedPlatformContact,
   type PredictedSurfaceSnapshot,
@@ -84,6 +85,34 @@ describe('findPredictedPlatformContact', () => {
     ), surface(), 0.2);
 
     expect(contact?.contactPoint).toEqual({ x: 3, y: 0, z: 0 });
+  });
+
+  test('finds a centered contact that remains valid after translating a tilted platform', () => {
+    const tilted = surface({
+      normal: { x: 0, y: Math.SQRT1_2, z: -Math.SQRT1_2 },
+      up: { x: 0, y: Math.SQRT1_2, z: Math.SQRT1_2 }
+    });
+    const trajectory = samples(
+      { timeSeconds: 0, position: { x: 2, y: 1, z: -1 }, velocity: { x: 0, y: -1, z: 0 } },
+      { timeSeconds: 1, position: { x: 2, y: -1, z: -1 }, velocity: { x: 0, y: -1, z: 0 } }
+    );
+
+    const centered = findPredictedCenteredPlatformContact(trajectory, tilted, 0.2);
+    expect(centered).not.toBeNull();
+    expect(centered?.contactPoint.y).toBeCloseTo(tilted.origin.y);
+
+    const movedSurface = surface({
+      ...tilted,
+      origin: centered!.contactPoint
+    });
+    const physicalContact = findPredictedPlatformContact(trajectory, movedSurface, 0.2);
+
+    expect(physicalContact).not.toBeNull();
+    expect(physicalContact?.contactPoint).toEqual({
+      x: expect.closeTo(movedSurface.origin.x),
+      y: expect.closeTo(movedSurface.origin.y),
+      z: expect.closeTo(movedSurface.origin.z)
+    });
   });
 
   test('returns null for non-finite paths and invalid surface geometry', () => {

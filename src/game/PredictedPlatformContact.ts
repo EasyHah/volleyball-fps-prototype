@@ -186,6 +186,83 @@ export const findPredictedSurfacePlaneCrossing = (
   radius: number
 ): PredictedContact | null => findSurfacePlaneCrossing(samples, surface, radius, false);
 
+/**
+ * Finds the descending contact whose contact point can become the centre of a
+ * horizontally translated platform. Unlike a crossing against the platform's
+ * current infinite plane, the returned point keeps the platform origin's world
+ * height. Moving the player so the standard platform origin reaches this point
+ * therefore preserves the predicted contact on tilted platforms.
+ */
+export const findPredictedCenteredPlatformContact = (
+  samples: readonly PredictedTrajectorySample[],
+  surface: PredictedSurfaceSnapshot,
+  radius: number
+): PredictedContact | null => {
+  if (
+    samples.length < 2
+    || !isValidSamples(samples)
+    || !isValidSurface(surface)
+    || !Number.isFinite(radius)
+    || radius < 0
+  ) {
+    return null;
+  }
+
+  const normal = normalize(surface.normal);
+  const right = normalize(surface.right);
+  const up = normalize(surface.up);
+  if (
+    !normal
+    || !right
+    || !up
+    || normal.y <= Number.EPSILON
+    || Math.abs(dot(normal, right)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+    || Math.abs(dot(normal, up)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+    || Math.abs(dot(right, up)) > SURFACE_BASIS_ORTHOGONALITY_EPSILON
+  ) {
+    return null;
+  }
+
+  const centerContactHeight = surface.origin.y + normal.y * radius;
+  for (let index = 0; index < samples.length - 1; index += 1) {
+    const start = samples[index]!;
+    const end = samples[index + 1]!;
+    const duration = end.timeSeconds - start.timeSeconds;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return null;
+    }
+
+    const startHeight = start.position.y - centerContactHeight;
+    const endHeight = end.position.y - centerContactHeight;
+    if (startHeight < 0 || endHeight > 0) {
+      continue;
+    }
+
+    const alpha = startHeight / (startHeight - endHeight);
+    if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+      continue;
+    }
+
+    const incomingVelocity = lerp(start.velocity, end.velocity, alpha);
+    if (dot(incomingVelocity, normal) >= 0) {
+      continue;
+    }
+
+    const centerPosition = lerp(start.position, end.position, alpha);
+    const contactPoint = addScaled(centerPosition, normal, -radius);
+    return {
+      timeSeconds: start.timeSeconds + duration * alpha,
+      centerPosition,
+      contactPoint,
+      incomingVelocity,
+      radius,
+      surface: cloneSurface(surface)
+    };
+  }
+
+  return null;
+};
+
 /** Finds the first approaching crossing that is physically inside the current tray bounds. */
 export const findPredictedPlatformContact = (
   samples: readonly PredictedTrajectorySample[],
