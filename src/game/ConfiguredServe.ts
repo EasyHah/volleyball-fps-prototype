@@ -25,7 +25,7 @@ const isValidConfig = (config: ServePresetConfig): boolean => (
   && isValidRange(config.originZ)
   && isValidRange(config.targetX)
   && isValidRange(config.targetY)
-  && isValidRange(config.targetZOffset)
+  && isValidRange(config.targetZ)
   && isValidRange(config.speed, true)
   && isValidRange(config.flightTime, true)
 );
@@ -39,17 +39,18 @@ const sampleRange = (range: ServeRange, random: () => number): number | null => 
 };
 
 /**
- * Creates an exact constant-gravity trajectory to the sampled target. The
- * target and sampled flight time are authoritative: normalizing velocity to a
- * requested speed would move the arrival point. `requestedSpeed` remains on
- * the result so callers can expose or retune that preset policy independently.
+ * Creates an exact constant-gravity trajectory to a fixed world-space target.
+ * The serve policy is deliberately independent of the player's current tray
+ * position. The target and sampled flight time are authoritative: normalizing
+ * velocity to a requested speed would move the arrival point. `requestedSpeed`
+ * remains on the result so callers can expose or retune that preset policy
+ * independently.
  */
 export const createConfiguredServe = (
   config: ServePresetConfig,
-  trayTarget: Vector3,
   random: () => number = Math.random
 ): ConfiguredServe | null => {
-  if (!isValidConfig(config) || !trayTarget.toArray().every(Number.isFinite)) {
+  if (!isValidConfig(config)) {
     return null;
   }
 
@@ -59,7 +60,7 @@ export const createConfiguredServe = (
     sampleRange(config.originZ, random),
     sampleRange(config.targetX, random),
     sampleRange(config.targetY, random),
-    sampleRange(config.targetZOffset, random),
+    sampleRange(config.targetZ, random),
     sampleRange(config.speed, random),
     sampleRange(config.flightTime, random)
   ];
@@ -67,9 +68,9 @@ export const createConfiguredServe = (
     return null;
   }
 
-  const [originX, originY, originZ, targetX, targetY, targetZOffset, requestedSpeed, flightTime] = values as number[];
+  const [originX, originY, originZ, targetX, targetY, targetZ, requestedSpeed, flightTime] = values as number[];
   const start = new Vector3(originX, originY, originZ);
-  const target = trayTarget.clone().add(new Vector3(targetX, targetY, targetZOffset));
+  const target = new Vector3(targetX, targetY, targetZ);
   const displacement = target.clone().sub(start);
   const velocity = new Vector3(
     displacement.x / flightTime,

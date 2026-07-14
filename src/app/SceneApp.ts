@@ -32,7 +32,6 @@ import {
   getFullReceiveAssistPredictionHorizon,
   getReceiveAssistStatus,
   isFullReceiveCollisionAssistActive,
-  isFullReceiveAssistTargetReachable,
   lockFullReceiveContactPoint,
   moveTowardReceiveAssistTarget,
   resolveFullReceiveAssistPlayerTarget,
@@ -68,7 +67,10 @@ import {
 } from '../game/TrajectoryPredictor';
 import { TargetSelectionController } from '../game/TargetSelectionController';
 import { TrainingRound } from '../game/TrainingRound';
-import { createReceiveTargetVelocity } from '../game/returnVelocity';
+import {
+  createReceiveTargetVelocity,
+  createTargetedReceiveVelocity
+} from '../game/returnVelocity';
 import { InputController } from '../input/InputController';
 import { createPlayerForward, safeNormalize } from '../math/vector';
 import { BallPhysics } from '../physics/BallPhysics';
@@ -98,6 +100,9 @@ const FULL_ASSIST_PREDICTION_HORIZON_SECONDS = 1.5;
 const FULL_ASSIST_MAX_PREDICTION_SAMPLES = 240;
 const FULL_ASSIST_MAX_MOVE_SPEED = 5;
 const FULL_ASSIST_LOCAL_ORIGIN = new Vector3(0, -0.22, -0.42);
+const FULL_ASSIST_CAMERA_PITCH = 0;
+const FULL_ASSIST_CAMERA_YAW = 0;
+const FULL_ASSIST_COLLISION_CORRECTION = 1;
 const TOP_DOWN_CAMERA_POSITION = new Vector3(0, 16, -4);
 const COURT_CENTER = new Vector3(0, 0, -4);
 
@@ -171,7 +176,6 @@ export class SceneApp {
   private fullAssistContactPoint: Vector3 | null = null;
   private fullAssistContacts: AdaptedFullReceiveAssistCandidate[] = [];
   private fullAssistWasPreparing = false;
-  private fullAssistCameraPitch = 0;
   private lastPlatformContact: NormalizedContact | null = null;
   private readonly firstPersonPosition = new Vector3();
   private readonly firstPersonQuaternion = this.camera.quaternion.clone();
@@ -433,7 +437,9 @@ export class SceneApp {
         radius: this.ball.radius,
         gravity: this.debugPanel.params.gravity,
         linearDamping: this.debugPanel.params.linearDamping,
-        sampleIntervalSeconds: this.debugPanel.params.trajectorySampleInterval,
+        sampleIntervalSeconds: this.fullAssistEnabled
+          ? Math.min(this.debugPanel.params.trajectorySampleInterval, 1 / 60)
+          : this.debugPanel.params.trajectorySampleInterval,
         maxTimeSeconds: getFullReceiveAssistPredictionHorizon(
           this.debugPanel.params.trajectoryAssistTime,
           this.fullAssistEnabled,
@@ -445,7 +451,8 @@ export class SceneApp {
       fullAssistResult = this.receiveAssistSystem.update({
         enabled: this.fullAssistEnabled,
         player: { x: this.camera.position.x, z: this.camera.position.z },
-        candidates: this.createFullAssistCandidates(prediction)
+        candidates: this.createFullAssistCandidates(prediction),
+        deltaSeconds: wallDeltaSeconds
       });
       this.updateReceiveAssistStatus(fullAssistResult);
       this.updateFullAssistContactPoint(fullAssistResult);
@@ -464,19 +471,20 @@ export class SceneApp {
       this.camera.quaternion
     );
     const fullAssistPreparing = fullAssistResult?.phase === 'preparing';
+    const fullAssistMoving = fullAssistResult !== null
+      && fullAssistResult.movementTarget !== null
+      && fullAssistResult.lockedTarget !== null;
     const semiReceiveControlActive = receiveMode === 'receive' && input.platformReady;
-    const receiveControlActive = fullAssistPreparing || semiReceiveControlActive;
+    const receiveControlActive = fullAssistMoving || semiReceiveControlActive;
 
     if (fullAssistPreparing && !this.fullAssistWasPreparing) {
       this.resetReceiveControl();
-      this.fullAssistCameraPitch = this.camera.rotation.x;
     }
 
-    if (fullAssistPreparing && fullAssistResult !== null) {
-      if (!fullAssistResult.isUnreachable) {
-        this.trackFullAssistContact(simulationDeltaSeconds);
-      }
+    if (fullAssistMoving && fullAssistResult !== null) {
       this.moveCameraToFullAssistTarget(fullAssistResult, simulationDeltaSeconds);
+    }
+    if (fullAssistPreparing && fullAssistResult !== null) {
       this.manualReceiveControl = updateManualReceiveControl(
         this.manualReceiveControl,
         input.lookDelta,
@@ -491,6 +499,8 @@ export class SceneApp {
       );
       this.updateAssistedPlatformOffsets(prediction, simulationDeltaSeconds);
       this.applyReceivePlatformControl();
+    } else if (fullAssistMoving) {
+      this.resetReceiveControl();
     } else {
       this.resetReceiveControl();
       this.input.applyLook(
@@ -508,20 +518,21 @@ export class SceneApp {
       simulationDeltaSeconds,
       this.platformControl
     );
-    const receiveAssistActive = isFullReceiveCollisionAssistActive(
+    const fullAssistCollisionActive = isFullReceiveCollisionAssistActive(
       fullAssistResult?.phase ?? 'idle',
       this.arms.isReady
-    )
+    );
+    const receiveAssistActive = fullAssistCollisionActive
       || isReceiveAssistActive(receiveMode, input.platformReady, this.arms.isReady);
 
-    if (!fullAssistPreparing) {
+    if (!fullAssistMoving) {
       this.moveCamera(input.movement, wallDeltaSeconds);
     }
     if (this.ball.isActive && this.visualLockEnabled && !receiveControlActive) {
       this.trackBall(simulationDeltaSeconds);
     }
 
-    this.updateReturnPreview(prediction);
+    this.updateReturnPreview(prediction, fullAssistPreparing);
 
     if (input.adjustTargetPressed) {
       this.enterTargetSelection();
@@ -530,7 +541,7 @@ export class SceneApp {
     } else if (input.servePressed) {
       const configuredServe = this.ball.isActive
         ? null
-        : createConfiguredServe(this.servePresets.resolveNext(), this.arms.getSurface().origin);
+        : createConfiguredServe(this.servePresets.resolveNext());
       if (configuredServe && this.ball.serveState(configuredServe.start, configuredServe.velocity)) {
         this.startFullReceiveAssistForBall();
         this.updateServeSettings();
@@ -567,7 +578,7 @@ export class SceneApp {
         this.endFullReceiveAssistForBall();
         this.endTrajectoryAssistForBall();
       } else {
-        this.resolveCollision(receiveAssistActive);
+        this.resolveCollision(receiveAssistActive, fullAssistCollisionActive);
       }
       this.ballMesh.position.copy(this.ball.position);
       this.ballRingMesh.position.copy(this.ball.position);
@@ -694,66 +705,36 @@ export class SceneApp {
     this.camera.position.set(next.x, CAMERA_HEIGHT, next.z);
   }
 
-  private trackFullAssistContact(deltaSeconds: number): void {
-    if (this.fullAssistContactPoint === null) {
-      return;
-    }
-    const directionX = this.fullAssistContactPoint.x - this.camera.position.x;
-    const directionZ = this.fullAssistContactPoint.z - this.camera.position.z;
-    if (directionX ** 2 + directionZ ** 2 <= Number.EPSILON) {
-      return;
-    }
-    const targetYaw = Math.atan2(-directionX, -directionZ);
-    this.receiveLookTarget.rotation.order = 'YXZ';
-    this.receiveLookTarget.rotation.set(this.fullAssistCameraPitch, targetYaw, 0);
-    const nextQuaternion = this.camera.quaternion.clone().slerp(
-      this.receiveLookTarget.quaternion,
-      1 - Math.exp(-10 * deltaSeconds)
-    );
-    const platformOriginOffset = FULL_ASSIST_LOCAL_ORIGIN.clone().applyQuaternion(nextQuaternion);
-    const compensatedTarget = resolveFullReceiveAssistPlayerTarget(
-      {
-        x: this.fullAssistContactPoint.x,
-        y: this.fullAssistContactPoint.y,
-        z: this.fullAssistContactPoint.z
-      },
-      { x: platformOriginOffset.x, z: platformOriginOffset.z },
-      NEAR_COURT_BOUNDS
-    );
-    const remainingTimeSeconds = this.fullAssistContacts[0]?.candidate.timeSeconds;
-    if (
-      compensatedTarget !== null
-      && remainingTimeSeconds !== undefined
-      && isFullReceiveAssistTargetReachable(
-        { x: this.camera.position.x, z: this.camera.position.z },
-        compensatedTarget,
-        remainingTimeSeconds,
-        FULL_ASSIST_MAX_MOVE_SPEED,
-        NEAR_COURT_BOUNDS
-      )
-    ) {
-      this.camera.quaternion.copy(nextQuaternion);
-    }
-  }
-
-  private resolveCollision(receiveAssistActive: boolean): void {
+  private resolveCollision(
+    receiveAssistActive: boolean,
+    fullAssistCollisionActive: boolean
+  ): void {
     if (this.ball.isCoolingDown) {
       return;
     }
 
-    const assistedTargetVelocity = receiveAssistActive
-      ? createReceiveTargetVelocity(
+    const fullAssistTargetVelocity = fullAssistCollisionActive
+      ? this.createFullAssistTargetVelocity()
+      : null;
+    const assistedTargetVelocity = fullAssistTargetVelocity
+      ?? (receiveAssistActive
+        ? createReceiveTargetVelocity(
         this.platformControl,
         Math.max(1, this.ball.speed) * this.debugPanel.params.bounceStrength
       )
-      : this.createAssistedTargetVelocity();
+        : this.createAssistedTargetVelocity());
     const result = resolveBallSurfaceCollision({
       previousPosition: this.ball.previousPosition,
       nextPosition: this.ball.position,
       velocity: this.ball.velocity,
       radius: this.ball.radius,
       surface: this.arms.getSurface(),
-      params: this.debugPanel.params,
+      params: fullAssistTargetVelocity === null
+        ? this.debugPanel.params
+        : {
+          ...this.debugPanel.params,
+          assistCorrection: FULL_ASSIST_COLLISION_CORRECTION
+        },
       assistedTargetVelocity
     });
 
@@ -772,6 +753,23 @@ export class SceneApp {
       outgoingSpeed: result.outgoingVelocity.length(),
       contactPoint: result.contactPoint
     };
+  }
+
+  private createFullAssistTargetVelocity(
+    originOverride?: { x: number; y: number; z: number }
+  ): Vector3 | null {
+    const surface = this.arms.getSurface();
+    const origin = originOverride ?? surface.origin.clone()
+      .addScaledVector(surface.normal, this.ball.radius);
+    return createTargetedReceiveVelocity({
+      origin,
+      target: this.targetSelection.target,
+      gravity: this.debugPanel.params.gravity,
+      linearDamping: this.debugPanel.params.linearDamping,
+      ballRadius: this.ball.radius,
+      horizontalAngle: this.manualReceiveControl.horizontalAngle,
+      verticalAngle: this.manualReceiveControl.verticalAngle
+    });
   }
 
   private createAssistedTargetVelocity(): Vector3 {
@@ -950,7 +948,11 @@ export class SceneApp {
 
   private readonly toggleFullAssist = (): void => {
     this.fullAssistEnabled = !this.fullAssistEnabled;
-    if (!this.fullAssistEnabled) {
+    if (this.fullAssistEnabled) {
+      if (this.ball.isActive && this.targetSelection.state === 'playing') {
+        this.applyFullAssistCameraOrientation();
+      }
+    } else {
       this.resetFullReceiveAssist();
       this.resetReceiveControl();
       this.trajectoryAssist.clear();
@@ -1015,7 +1017,10 @@ export class SceneApp {
     });
   }
 
-  private updateReturnPreview(prediction: TrajectoryPrediction | undefined): void {
+  private updateReturnPreview(
+    prediction: TrajectoryPrediction | undefined,
+    fullAssistPreparing: boolean
+  ): void {
     if (!prediction || !this.trajectoryAssist.shouldShowGuide) {
       this.trajectoryGuide.hide();
       return;
@@ -1038,6 +1043,33 @@ export class SceneApp {
     );
     if (!contact) {
       this.trajectoryGuide.hide();
+      return;
+    }
+
+    if (fullAssistPreparing) {
+      const targetVelocity = this.createFullAssistTargetVelocity(contact.centerPosition);
+      if (targetVelocity === null) {
+        this.trajectoryGuide.hide();
+        return;
+      }
+      const targetedReturn = this.trajectoryPredictor.predict({
+        position: contact.centerPosition,
+        velocity: targetVelocity,
+        radius: this.ball.radius,
+        gravity: this.debugPanel.params.gravity,
+        linearDamping: this.debugPanel.params.linearDamping,
+        sampleIntervalSeconds: Math.min(
+          this.debugPanel.params.trajectorySampleInterval,
+          1 / 60
+        ),
+        maxTimeSeconds: getFullReceiveAssistPredictionHorizon(
+          this.debugPanel.params.trajectoryAssistTime,
+          true,
+          FULL_ASSIST_PREDICTION_HORIZON_SECONDS
+        ),
+        maxSamples: FULL_ASSIST_MAX_PREDICTION_SAMPLES
+      });
+      this.trajectoryGuide.show(targetedReturn.samples, targetedReturn.groundLanding);
       return;
     }
 
@@ -1169,6 +1201,14 @@ export class SceneApp {
     this.receiveAssistSystem.startBall();
     this.resetReceiveControl();
     this.clearFullReceiveAssistPresentation();
+    if (this.fullAssistEnabled) {
+      this.applyFullAssistCameraOrientation();
+    }
+  }
+
+  private applyFullAssistCameraOrientation(): void {
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(FULL_ASSIST_CAMERA_PITCH, FULL_ASSIST_CAMERA_YAW, 0);
   }
 
   private endFullReceiveAssistForBall(): void {

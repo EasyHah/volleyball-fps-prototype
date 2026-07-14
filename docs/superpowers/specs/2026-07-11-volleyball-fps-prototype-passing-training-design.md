@@ -2,6 +2,23 @@
 
 **Date:** 2026-07-11
 
+## Scoring Calibration — 2026-07-14
+
+The current scoring implementation uses continuous two-segment component curves
+(`100 -> 70 -> 0`) and supersedes older threshold examples below:
+
+| Component | Full | Good (70) | Zero |
+| --- | ---: | ---: | ---: |
+| Landing distance | 0.75 m | 1.75 m | 3.25 m |
+| Arrival speed | 2.0 m/s | 5.5 m/s | 10.0 m/s |
+| Descent angle | 20° | 50° | 85° |
+| Normalized contact distance | 0.35 | 0.80 | 1.30 |
+
+Weights are landing 35%, speed 25%, descent 20%, and platform contact 20%.
+Grade thresholds are SS 90, S 82, A 70, and B 55. The target renderer shows full,
+good, and zero landing bands. A legal floor landing without a platform contact is
+always `Miss`, so an untouched serve cannot earn a training score.
+
 ## Goal
 
 Turn the current forearm-pass prototype into a repeatable passing-training loop. Each ball is evaluated when it first reaches the floor, with an adjustable target on the player's half of the court, clear score feedback, and no automatic next serve.

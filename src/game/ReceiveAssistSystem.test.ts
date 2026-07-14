@@ -53,19 +53,60 @@ describe('ReceiveAssistSystem', () => {
     });
   });
 
-  test('reports eligible without locking when the selected contact is after the activation lead', () => {
+  test('locks and exposes early movement while the selected contact is still Ready', () => {
     expect(createStartedSystem().update({
       enabled: true,
       player: { x: 0, z: 0 },
       candidates: [{ timeSeconds: 0.61, playerTarget: { x: 1, z: 0 } }]
     })).toEqual({
       phase: 'eligible',
-      lockedTarget: null,
-      movementTarget: null,
+      lockedTarget: { x: 1, z: 0 },
+      movementTarget: { x: 1, z: 0 },
       isUnreachable: false,
       requestTrajectoryAssist: false,
       manualAngleLimit: 0
     });
+  });
+
+  test('moves toward one early lock before transitioning to preparation', () => {
+    const system = createStartedSystem();
+    const ready = system.update({
+      enabled: true,
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 1.2, playerTarget: { x: 4, z: 0 } }]
+    });
+    const preparing = system.update({
+      enabled: true,
+      player: { x: 2, z: 0 },
+      candidates: [{ timeSeconds: 0.6, playerTarget: { x: 4, z: 0 } }]
+    });
+
+    expect(ready).toMatchObject({
+      phase: 'eligible',
+      lockedTarget: { x: 4, z: 0 },
+      movementTarget: { x: 4, z: 0 }
+    });
+    expect(preparing).toMatchObject({
+      phase: 'preparing',
+      lockedTarget: { x: 4, z: 0 },
+      requestTrajectoryAssist: true
+    });
+  });
+
+  test('counts down an early lock through a temporary prediction gap', () => {
+    const system = createStartedSystem();
+    system.update({
+      enabled: true,
+      player: { x: 0, z: 0 },
+      candidates: [{ timeSeconds: 0.7, playerTarget: { x: 1, z: 0 } }]
+    });
+
+    expect(system.update({
+      enabled: true,
+      player: { x: 0, z: 0 },
+      candidates: [],
+      deltaSeconds: 0.11
+    })).toMatchObject({ phase: 'preparing', lockedTarget: { x: 1, z: 0 } });
   });
 
   test('keeps an out-of-court target unreachable and moves only to the court boundary', () => {

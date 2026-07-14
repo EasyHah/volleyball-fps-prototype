@@ -10,7 +10,7 @@ import {
   moveTowardReceiveAssistTarget,
   resolveFullReceiveAssistPlayerTarget
 } from './FullReceiveAssistIntegration';
-import type { ReceiveAssistResult } from './ReceiveAssistSystem';
+import { ReceiveAssistSystem, type ReceiveAssistResult } from './ReceiveAssistSystem';
 import type { PredictedSurfaceSnapshot, PredictedTrajectorySample } from './PredictedPlatformContact';
 
 const bounds = { minX: -4, maxX: 4, minZ: -3, maxZ: 3 };
@@ -100,6 +100,36 @@ describe('full receive assist integration helpers', () => {
       deltaSeconds: 1,
       courtBounds: bounds
     })).toEqual({ x: 4, z: 0 });
+  });
+
+  test('uses the Ready window to cover a receiving point beyond the old 0.6-second range', () => {
+    const system = new ReceiveAssistSystem({
+      activationLeadSeconds: 0.6,
+      maximumMoveSpeed: 5,
+      courtBounds: bounds
+    });
+    system.startBall();
+    let player = { x: 0, z: 0 };
+
+    for (let frame = 0; frame < 12; frame += 1) {
+      const timeSeconds = 1.2 - frame * 0.1;
+      const assist = system.update({
+        enabled: true,
+        player,
+        candidates: [{ timeSeconds, playerTarget: { x: 4, z: 0 } }],
+        deltaSeconds: 0.1
+      });
+      expect(assist.lockedTarget).toEqual({ x: 4, z: 0 });
+      player = moveTowardReceiveAssistTarget({
+        player,
+        target: assist.movementTarget!,
+        maximumMoveSpeed: 5,
+        deltaSeconds: 0.1,
+        courtBounds: bounds
+      });
+    }
+
+    expect(player).toEqual({ x: 4, z: 0 });
   });
 
   test('recomputes the player target when camera yaw changes the platform origin offset', () => {

@@ -16,7 +16,7 @@ const copyPreset = (preset: ServePresetConfig): ServePresetConfig => Object.free
   originZ: copyRange(preset.originZ),
   targetX: copyRange(preset.targetX),
   targetY: copyRange(preset.targetY),
-  targetZOffset: copyRange(preset.targetZOffset),
+  targetZ: copyRange(preset.targetZ),
   speed: copyRange(preset.speed),
   flightTime: copyRange(preset.flightTime)
 });

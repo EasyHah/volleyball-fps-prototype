@@ -47,27 +47,21 @@ export class BallPhysics {
     this.active = false;
   }
 
-  /**
-   * Serve the ball from the front, descending toward a target. If `target`
-   * is provided the serve aims for the tray's world position; otherwise a
-   * default fixed position is used (backward-compatible for tests).
+  /** Legacy fixed-world serve used by lower-level physics tests. Gameplay
+   * presets enter through serveState and never derive a target from the player.
    */
-  serve(speed: number, target?: Vector3): boolean {
+  serve(speed: number): boolean {
     if (this.active) {
       return false;
     }
 
-    // Toss the ball in from the front and above so it descends onto the
-    // horizontal tray. Start is fixed in world space (the "server" stays put);
-    // the target follows the player's tray position so moving still works.
+    // Both start and target stay in world space, independent of player motion.
     const start = new Vector3(
       randomBetween(-0.6, 0.6),
       randomBetween(2.6, 3.2),
       -4.5
     );
-    const tgt = target
-      ? new Vector3(randomBetween(-0.2, 0.2), target.y, target.z)
-      : new Vector3(randomBetween(-0.2, 0.2), 1.33, -0.17);
+    const tgt = new Vector3(randomBetween(-0.2, 0.2), 1.33, -0.17);
 
     const velocity = this.createServeVelocity(start, tgt, speed);
 

@@ -8,6 +8,22 @@
 
 **Tech Stack:** TypeScript 5, Three.js 0.168, Vitest 2, lil-gui, Vite 5
 
+## Current Implementation Note — 2026-07-14
+
+This historical task plan originally described tray-relative serve targets and a
+pure-reflection-only preview. The current implementation intentionally supersedes
+those details:
+
+- `ServePresetConfig.targetZ` is an absolute world coordinate; there is no
+  `targetZOffset`.
+- `createConfiguredServe(config, random?)` never receives player or tray position.
+- Preset validation constrains the sampled air target to the near court, and exhaustive
+  range endpoint/quartile tests continue the real gravity/damping trajectory to its
+  first ground landing at both `1/30 s` and `1/120 s`; every landing must be in bounds.
+- Semi-assisted preview remains a pure reflection. During Full assist preparation,
+  preview and real collision instead share the target-aware outgoing velocity so the
+  displayed landing agrees with the assisted result.
+
 ---
 
 ### Task 1: Define Serve Presets and Selection State

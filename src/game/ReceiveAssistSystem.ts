@@ -27,6 +27,7 @@ export interface ReceiveAssistUpdate {
   enabled: boolean;
   player: CourtPosition;
   candidates: ReceiveAssistCandidate[];
+  deltaSeconds?: number;
 }
 
 export type ReceiveAssistPhase = 'idle' | 'eligible' | 'preparing';
@@ -77,7 +78,8 @@ export class ReceiveAssistSystem {
     }
 
     if (this.locked) {
-      return this.preparingResult(this.locked);
+      this.refreshLockedTime(input.candidates, input.deltaSeconds);
+      return this.lockedResult(this.locked);
     }
 
     if (input.candidates.length === 0) {
@@ -85,15 +87,8 @@ export class ReceiveAssistSystem {
     }
 
     const selected = this.selectCandidate(input.player, input.candidates);
-    if (selected.candidate.timeSeconds > this.config.activationLeadSeconds) {
-      return {
-        ...IDLE_RESULT,
-        phase: 'eligible'
-      };
-    }
-
     this.locked = selected;
-    return this.preparingResult(selected);
+    return this.lockedResult(selected);
   }
 
   reset(): void {
@@ -110,17 +105,46 @@ export class ReceiveAssistSystem {
     this.reset();
   }
 
-  private preparingResult(selected: SelectedCandidate): ReceiveAssistResult {
+  private lockedResult(selected: SelectedCandidate): ReceiveAssistResult {
     const { target, reachable } = selected;
+    const preparing = selected.candidate.timeSeconds <= this.config.activationLeadSeconds;
 
     return {
-      phase: 'preparing',
+      phase: preparing ? 'preparing' : 'eligible',
       lockedTarget: { ...target },
       movementTarget: { ...selected.movementTarget },
       isUnreachable: !reachable,
-      requestTrajectoryAssist: true,
-      manualAngleLimit: FULL_ASSIST_MANUAL_ANGLE_LIMIT
+      requestTrajectoryAssist: preparing,
+      manualAngleLimit: preparing ? FULL_ASSIST_MANUAL_ANGLE_LIMIT : 0
     };
+  }
+
+  private refreshLockedTime(
+    candidates: ReceiveAssistCandidate[],
+    deltaSeconds: number | undefined
+  ): void {
+    if (!this.locked) {
+      return;
+    }
+    if (candidates.length > 0) {
+      const current = candidates.reduce((best, candidate) => (
+        distanceBetween(candidate.playerTarget, this.locked!.target)
+          < distanceBetween(best.playerTarget, this.locked!.target)
+          ? candidate
+          : best
+      ));
+      this.locked.candidate = {
+        ...this.locked.candidate,
+        timeSeconds: current.timeSeconds
+      };
+      return;
+    }
+    if (deltaSeconds !== undefined) {
+      this.locked.candidate = {
+        ...this.locked.candidate,
+        timeSeconds: Math.max(0, this.locked.candidate.timeSeconds - deltaSeconds)
+      };
+    }
   }
 
   private selectCandidate(player: CourtPosition, candidates: ReceiveAssistCandidate[]): SelectedCandidate {
@@ -182,6 +206,8 @@ export class ReceiveAssistSystem {
 
   private isValidInput(input: ReceiveAssistUpdate): boolean {
     return isFinitePosition(input.player)
+      && (input.deltaSeconds === undefined
+        || (Number.isFinite(input.deltaSeconds) && input.deltaSeconds >= 0))
       && input.candidates.every((candidate) => (
         Number.isFinite(candidate.timeSeconds)
         && candidate.timeSeconds >= 0

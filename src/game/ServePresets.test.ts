@@ -15,7 +15,7 @@ const rangeFields = [
   'originZ',
   'targetX',
   'targetY',
-  'targetZOffset',
+  'targetZ',
   'speed',
   'flightTime'
 ] as const;
@@ -55,7 +55,7 @@ describe('serve presets', () => {
 
     expect(left.originX.max).toBeLessThan(standard.originX.min);
     expect(right.originX.min).toBeGreaterThan(standard.originX.max);
-    expect(short.targetZOffset.max).toBeLessThan(deep.targetZOffset.min);
+    expect(short.targetZ.max).toBeLessThan(deep.targetZ.min);
     expect(high.flightTime.min).toBeGreaterThan(standard.flightTime.max);
   });
 
@@ -68,11 +68,14 @@ describe('serve presets', () => {
     reversed[0].flightTime = { min: 2, max: 1 };
     const duplicate = mutableClone(valid);
     duplicate[1].id = duplicate[0].id;
+    const outsideCourt = mutableClone(valid);
+    outsideCourt[0].targetZ = { min: 4, max: 5 };
 
     expect(() => validateServePresets(missing as ServePresetConfig[])).toThrow(/six/i);
     expect(() => validateServePresets(nonFinite as ServePresetConfig[])).toThrow(/finite/i);
     expect(() => validateServePresets(reversed as ServePresetConfig[])).toThrow(/ordered/i);
     expect(() => validateServePresets(duplicate as ServePresetConfig[])).toThrow(/duplicate/i);
+    expect(() => validateServePresets(outsideCourt as ServePresetConfig[])).toThrow(/outside the near court/i);
   });
 
   test('looks up fixed presets by identifier', () => {

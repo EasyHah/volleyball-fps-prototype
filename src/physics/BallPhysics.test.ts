@@ -23,7 +23,7 @@ describe('BallPhysics', () => {
     expect(ball.velocity.y).toBeLessThan(startVelocityY);
   });
 
-  it('serve starts from front and above, descending toward the player', () => {
+  it('serve starts from front and above, descending toward the fixed receive area', () => {
     const ball = new BallPhysics();
 
     ball.serve(9);
@@ -108,32 +108,6 @@ describe('BallPhysics', () => {
 
     expect(ball.isActive).toBe(true);
     expect(ball.position.equals(deadPosition)).toBe(false);
-  });
-
-  it('serve targets a provided tray position instead of the default', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const ball = new BallPhysics();
-    const movedTray = new Vector3(0.5, 1.15, -0.05);
-
-    ball.serve(8.5, movedTray);
-
-    // random=0.5 → start x = -0.6+0.5*1.2=0.0, y=2.6+0.5*0.6=2.9, z=-4.5
-    // target x = -0.2+0.5*0.4=0.0, y=1.15, z=-0.05
-    // ball moves +Z (toward -0.05 player-close target)
-    expect(ball.velocity.z).toBeGreaterThan(0);
-    expect(ball.speed).toBeCloseTo(8.5);
-
-    let reachedTrayZ = false;
-    for (let i = 0; i < 160; i++) {
-      ball.integrate(1 / 120, { gravity: -9.8, linearDamping: 0.9995 });
-      if (ball.position.z >= movedTray.z - 0.2) {
-        expect(ball.position.y).toBeGreaterThan(movedTray.y - 0.15);
-        expect(ball.position.y).toBeLessThan(movedTray.y + 0.15);
-        reachedTrayZ = true;
-        break;
-      }
-    }
-    expect(reachedTrayZ).toBe(true);
   });
 
   it('collision cooldown counts down to zero', () => {

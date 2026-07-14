@@ -2,38 +2,32 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add an optional full-assist mode that locks one world contact 0.6 seconds
-before contact, classifies whether it is reachable, performs finite-speed player
-movement and a standard bump pose automatically, and permits only small
-return-direction adjustments.
+**Goal:** Add an optional full-assist mode that locks one world contact as soon as it
+enters the prediction window, uses the Ready interval for finite-speed movement,
+switches to automatic platform preparation at 0.6 seconds, and returns toward the
+active training target with small bounded adjustments.
 
 **Architecture:** A new pure `ReceiveAssistSystem` owns candidate selection, target locking, reachability, lifecycle resets, and full-assist outputs. A small pure `ReceiveAssistPose` composes fixed standard platform angles with bounded manual angles. `SceneApp` adapts current trajectory/contact data, applies camera movement and arm state, and retains the existing collision/scoring implementations as the authority. `TrajectoryAssistController` gains an explicit external preparation request so slow motion and the outgoing-only guide share the full-assist phase.
 
 **Tech Stack:** TypeScript 5, Three.js 0.168, Vitest 2, Vite 5
 
-## Implementation Status — 2026-07-13
+## Implementation Status — 2026-07-14
 
-- Tasks 1-4 are implemented in `codex/full-receive-assist`; Task 4 and its follow-up
-  fixes/tests remain local dirty-worktree changes and have not been committed.
-- The integration now includes an explicit ball lifecycle, a `1.5 s` candidate
-  look-ahead with a `0.6 s` lock threshold, centered-contact candidate adaptation, a
-  stable locked world contact, immediate terminal cleanup, and boundary/reachability-
-  aware yaw-only camera tracking during reachable preparation.
-- Automated coverage includes pure state/pose/trajectory tests, integration helper
-  tests, and a six-preset prediction/contact/collision contract suite. Actual
-  `SceneApp` orchestration is partially exercised in the in-app browser rather than
-  covered by a direct WebGL/DOM unit harness.
-- In-app browser verification has passed Standard, Left, Right, Short, Deep, High, and
-  Random serves, plus Escape cleanup, target-selection cleanup, guide-off behavior,
-  390px responsive layout, and live pointer movement during `Preparing` without
-  interrupting contact. Forced-unreachable gameplay and explicit four-direction
-  landing response remain manual follow-ups.
-- Final automated verification passes 32 test files / 193 tests, TypeScript production
-  build, and `git diff --check`; the only build diagnostic is the existing Vite chunk-
-  size warning.
-- Two UI collisions found during functional testing were corrected: the serve panel no
-  longer sits under the debug GUI, and Adjust target no longer sits under the expanded
-  four-button assist stack.
+- The old 0.6-second-only movement window has been replaced. The first stable candidate
+  is locked during `eligible`, movement begins immediately, and 0.6 seconds now only
+  controls arms, slow motion, guide, and manual micro-adjustment.
+- Full assist uses a canonical camera orientation and one stable receiving destination;
+  camera yaw no longer bends the movement route or inherits an extreme look pitch.
+- The actual collision and outgoing guide now share a damped target-aware return solve.
+  Zero input lands at the current target centre; bounded input shifts the requested
+  landing laterally/deeply relative to that target.
+- Configured serves are fixed in world space rather than player-relative, and exhaustive
+  endpoint tests verify their no-contact ground landings remain inside court.
+- Scoring is recalibrated with wider full/good/zero bands and lower grade thresholds;
+  the target renderer now shows the intermediate good-score band.
+- Focused unit/contract checks and in-app browser runs pass for all six fixed presets
+  plus Random. Each browser run registers a platform hit and a full landing-position
+  component.
 
 ---
 

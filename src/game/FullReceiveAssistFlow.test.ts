@@ -9,11 +9,11 @@ import {
 import { findPredictedPlatformContact, type PredictedSurfaceSnapshot } from './PredictedPlatformContact';
 import {
   FULL_ASSIST_STANDARD_PITCH,
-  createFullAssistPlatformPose
 } from './ReceiveAssistPose';
+import { passingTrainingConfig } from './passingTrainingConfig';
 import { FIXED_SERVE_PRESETS } from './ServePresets';
 import { createGravityTrajectoryPredictor } from './TrajectoryPredictor';
-import { createReceiveTargetVelocity } from './returnVelocity';
+import { createTargetedReceiveVelocity } from './returnVelocity';
 import { resolveBallSurfaceCollision } from '../physics/CollisionResolver';
 
 const GRAVITY = -9.8;
@@ -46,7 +46,6 @@ describe('full receive assist prediction-to-collision contract', () => {
       const surface = createStandardSurface();
       const serve = createConfiguredServe(
         preset,
-        new Vector3(surface.origin.x, surface.origin.y, surface.origin.z),
         midpointRandom
       );
       expect(serve).not.toBeNull();
@@ -57,9 +56,9 @@ describe('full receive assist prediction-to-collision contract', () => {
         radius: BALL_RADIUS,
         gravity: GRAVITY,
         linearDamping: DAMPING,
-        sampleIntervalSeconds: 1 / 120,
+        sampleIntervalSeconds: 1 / 60,
         maxTimeSeconds: 2.5,
-        maxSamples: 360
+        maxSamples: 180
       });
       const velocitySamples = createVelocityBearingSamples(
         prediction,
@@ -92,15 +91,24 @@ describe('full receive assist prediction-to-collision contract', () => {
       expect(endIndex).toBeGreaterThan(0);
       const start = velocitySamples[endIndex - 1]!;
       const end = velocitySamples[endIndex]!;
-      const platformControl = createFullAssistPlatformPose({
+      const assistedOrigin = new Vector3(
+        movedSurface.origin.x,
+        movedSurface.origin.y,
+        movedSurface.origin.z
+      ).addScaledVector(
+        new Vector3(movedSurface.normal.x, movedSurface.normal.y, movedSurface.normal.z),
+        BALL_RADIUS
+      );
+      const targetVelocity = createTargetedReceiveVelocity({
+        origin: assistedOrigin,
+        target: passingTrainingConfig.defaultTarget,
+        gravity: GRAVITY,
+        linearDamping: DAMPING,
+        ballRadius: BALL_RADIUS,
         horizontalAngle: 0,
         verticalAngle: 0
       });
-      const incomingSpeed = new Vector3(
-        end.velocity.x,
-        end.velocity.y,
-        end.velocity.z
-      ).length();
+      expect(targetVelocity).not.toBeNull();
       const collision = resolveBallSurfaceCollision({
         previousPosition: new Vector3(start.position.x, start.position.y, start.position.z),
         nextPosition: new Vector3(end.position.x, end.position.y, end.position.z),
@@ -115,16 +123,39 @@ describe('full receive assist prediction-to-collision contract', () => {
           width: movedSurface.width,
           height: movedSurface.height
         },
-        params: { bounceStrength: 0.85, assistCorrection: 0.35 },
-        assistedTargetVelocity: createReceiveTargetVelocity(
-          platformControl,
-          Math.max(1, incomingSpeed) * 0.85
-        )
+        params: { bounceStrength: 0.85, assistCorrection: 1 },
+        assistedTargetVelocity: targetVelocity!
       });
 
       expect(collision.hit).toBe(true);
       expect(collision.outgoingVelocity.toArray().every(Number.isFinite)).toBe(true);
       expect(collision.outgoingVelocity.y).toBeGreaterThan(0);
+
+      const postCollisionPosition = new Vector3(
+        end.position.x,
+        end.position.y,
+        end.position.z
+      ).add(collision.penetrationCorrection);
+      const returnPrediction = createGravityTrajectoryPredictor().predict({
+        position: postCollisionPosition,
+        velocity: collision.outgoingVelocity,
+        radius: BALL_RADIUS,
+        gravity: GRAVITY,
+        linearDamping: DAMPING,
+        sampleIntervalSeconds: 1 / 30,
+        maxTimeSeconds: 2,
+        maxSamples: 61
+      });
+      const landing = returnPrediction.groundLanding;
+      expect(landing).toBeDefined();
+      expect(landing!.position.x).toBeGreaterThanOrEqual(passingTrainingConfig.legalLanding.minX);
+      expect(landing!.position.x).toBeLessThanOrEqual(passingTrainingConfig.legalLanding.maxX);
+      expect(landing!.position.z).toBeGreaterThanOrEqual(passingTrainingConfig.legalLanding.minZ);
+      expect(landing!.position.z).toBeLessThanOrEqual(passingTrainingConfig.legalLanding.maxZ);
+      expect(Math.hypot(
+        landing!.position.x - passingTrainingConfig.defaultTarget.x,
+        landing!.position.z - passingTrainingConfig.defaultTarget.z
+      )).toBeLessThan(0.15);
     }
   );
 });

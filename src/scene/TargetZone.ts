@@ -23,6 +23,7 @@ export class TargetZone {
     this.group.add(
       createBand('TargetCenter', 0.08, 0.025, 0xffffff, 0.88),
       createBand('TargetFullScoreBand', config.landing.fullScoreDistance, 0.021, 0x4dff88, 0.46),
+      createBand('TargetGoodScoreBand', config.landing.goodScoreDistance, 0.019, 0xffd95a, 0.28),
       createBand('TargetZeroScoreBand', config.landing.zeroScoreDistance, 0.017, 0x59b8ff, 0.2)
     );
     this.setTarget(config.defaultTarget);

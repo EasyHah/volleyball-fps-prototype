@@ -13,9 +13,10 @@ describe('TargetZone', () => {
 
     const center = targetZone.group.getObjectByName('TargetCenter');
     const fullScoreBand = targetZone.group.getObjectByName('TargetFullScoreBand');
+    const goodScoreBand = targetZone.group.getObjectByName('TargetGoodScoreBand');
     const zeroScoreBand = targetZone.group.getObjectByName('TargetZeroScoreBand');
 
-    for (const mesh of [center, fullScoreBand, zeroScoreBand]) {
+    for (const mesh of [center, fullScoreBand, goodScoreBand, zeroScoreBand]) {
       expect(mesh).toBeInstanceOf(Mesh);
       expect((mesh as Mesh).geometry).toBeInstanceOf(CircleGeometry);
       expect((mesh as Mesh).material).toBeInstanceOf(MeshBasicMaterial);
@@ -24,10 +25,13 @@ describe('TargetZone', () => {
 
     expect((fullScoreBand as Mesh<CircleGeometry>).geometry.parameters.radius)
       .toBe(passingTrainingConfig.landing.fullScoreDistance);
+    expect((goodScoreBand as Mesh<CircleGeometry>).geometry.parameters.radius)
+      .toBe(passingTrainingConfig.landing.goodScoreDistance);
     expect((zeroScoreBand as Mesh<CircleGeometry>).geometry.parameters.radius)
       .toBe(passingTrainingConfig.landing.zeroScoreDistance);
     expect(center?.position.y).toBe(0.025);
     expect(fullScoreBand?.position.y).toBe(0.021);
+    expect(goodScoreBand?.position.y).toBe(0.019);
     expect(zeroScoreBand?.position.y).toBe(0.017);
   });
 

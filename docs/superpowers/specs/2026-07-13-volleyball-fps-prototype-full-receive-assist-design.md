@@ -2,161 +2,138 @@
 
 ## Goal
 
-Provide an optional full-assist receive mode that makes fast lateral serves readable
-and recoverable. The system locks one stable world contact, classifies whether it is
-reachable, handles movement and standard platform preparation automatically, and
-leaves the player a small, deliberate window to adjust the return direction.
+Provide an optional full-assist receive mode that can recover every configured serve
+without teleporting or bypassing physical platform contact. The mode locks a stable
+world contact early, moves the player to the centered receiving position at finite
+speed, uses a repeatable camera/platform pose, and returns the ball toward the active
+training target.
 
-## Player Experience
+## Current Behaviour — 2026-07-14
 
-- A `Full assist: ON/OFF` button appears with the existing training-assist buttons.
-  It is off by default.
-- When enabled, a serve with a predicted contact within 0.6 seconds starts a full
-  receive sequence automatically; the player does not need to hold the left mouse
-  button.
-- The system locks one best world contact for the current ball. It does not visibly
-  render a receiving area or select a new trajectory contact each frame. The camera
-  ground target may shift slightly only to compensate for the camera-attached platform
-  origin while yaw changes.
-- It requests the configured slow motion and existing outgoing-only fluorescent return
-  guide, moves the player toward the compensated ground target at a finite speed,
-  raises the arms, and places the tray in a standard centered bump pose facing the
-  incoming ball.
-- For reachable targets, the camera smoothly yaws toward the locked contact while
-  retaining the pitch present at lock time. Because the platform is camera-attached,
-  each yaw step recomputes the camera ground target from the fixed world contact and
-  rotated platform-origin offset; a step is rejected if that correction would leave
-  the near court or could not be reached before the current predicted contact time.
-- Before contact, mouse input is accepted only as a small horizontal/vertical return
-  angle adjustment. Without input, the ball follows the standard bump direction.
-- If the selected point cannot be reached in time or lies beyond the near court, the
-  system moves toward the nearest bounded endpoint and shows an explicit
-  `Unreachable` receive status. Its UI label never changes to `Preparing` for that
-  lock, although the internal preparing phase still requests slow motion, raises the
-  arms, and accepts bounded micro-adjustment.
-- Turning Full assist off restores the current semi-assisted behavior: holding left
-  mouse enters receive control, player movement remains manual, and mouse controls
-  the return angle.
+- Full assist is off by default and is controlled by the existing accessible toggle.
+- A descending candidate is locked as soon as it enters the full-assist prediction
+  window, currently at least `1.5 s`. The complete Ready interval is available for
+  movement; `0.6 s` is only the transition to arms-up preparation, slow motion, guide,
+  and bounded manual adjustment.
+- The camera uses the canonical first-person orientation (`pitch = 0`, `yaw = 0`) for
+  full assist. It does not inherit an extreme player look angle or continuously turn
+  while moving, so the locked platform offset and ground destination remain stable.
+- The player moves toward one locked, court-bounded ground target at no more than
+  `5 m/s`. Reachable targets finish at the centered platform position. Unreachable
+  targets retain truthful feedback and use the nearest reachable bounded endpoint.
+- During preparation the arms rise automatically and use the standard bump pose.
+  Mouse movement is limited to `0.12 rad` in each axis and changes only the requested
+  return landing offset.
+- A zero-input full-assist contact solves a damped ballistic velocity to the current
+  `TargetSelectionController` target. Horizontal and vertical manual angles produce
+  small target-relative lateral/depth offsets instead of a fixed world-space return.
+- Full assist uses collision correction `1`, while semi-assisted play keeps the
+  configurable blended correction. Physical plane crossing, platform bounds,
+  collision cooldown, floor landing, and assessment remain authoritative.
+- While full assist prepares, the landing guide uses the same target-aware outgoing
+  velocity as the real collision. Semi-assisted preview continues to show the pure
+  reflected return.
 
-## Receive Assist System
+## Lifecycle and State
 
-Add a pure `ReceiveAssistSystem` in `src/game/`. It owns the receive-sequence state
-machine and operates solely on plain values.
-
-The public phase is deliberately small; target locking and the resolved latch are
-internal lifecycle state rather than extra UI phases.
+`ReceiveAssistSystem` is a pure state owner and has three public phases:
 
 ```text
 startBall -> idle
-  -> eligible (incoming trajectory has a descending contact candidate after 0.6 s)
-  -> preparing (candidate reaches 0.6 s; lock once, move and pose)
-endBall -> idle output with relocking disabled until the next startBall
+  -> eligible  (candidate locked; automatic finite-speed movement begins)
+  -> preparing (remaining time <= 0.6 s; movement continues and arms/slowmo activate)
+contact | floor | stop | target selection | endBall -> idle
 ```
 
-The system consumes player position, near-court bounds, candidate contact times, and
-maximum player speed. Candidate times already represent time remaining, so it does not
-consume a separate elapsed-time value. Standard-pose composition remains in the pure
-`ReceiveAssistPose` module rather than the state machine. The system returns:
+The system receives plain player/candidate values and an optional frame delta. It
+returns:
 
-- phase and `isUnreachable` feedback;
-- an optional locked receiving point;
-- an optional bounded movement target;
-- whether slow motion and return guide should be requested;
-- a small manual-angle limit during the preparing phase.
+- the current phase;
+- the stable desired lock and movement endpoint;
+- reachability feedback;
+- whether trajectory preparation is requested;
+- the permitted manual adjustment angle.
 
-`startBall()` and `endBall()` gate the lifecycle. In particular, actual contact calls
-`endBall()` even though the returned ball remains physically active, preventing its
-later descending path from being mistaken for a second incoming receive.
+When a current prediction temporarily has no candidate, the retained lock counts down
+using the supplied frame delta. When a current candidate is available, only its time
+is refreshed; its changing position cannot replace the locked world destination.
 
-`SceneApp` adapts Three.js vectors, applies the output to the camera/arms, and keeps
-the existing physics collision resolver authoritative. The system does not import
-Three.js and does not calculate outgoing physics.
+`startBall()` opens one receive lifecycle. Actual platform contact calls `endBall()`
+even though the returned ball remains active, so the return cannot be misclassified as
+a second incoming receive.
 
 ## Best Receiving Point
 
-For the current single-ball ballistic predictor, adapt the first eligible descending
-crossing into a ground-space player point that puts the centered standard platform
-beneath the contact. The reusable state machine accepts multiple candidates for future
-predictors, but the current scene supplies one crossing per frame.
+The adapter finds the first descending crossing at the standard platform origin's
+world height. It derives the player ground target that puts the platform origin under
+that world contact, rather than translating an arbitrary crossing of the platform's
+old infinite plane.
 
-Candidate adaptation uses a centered-contact crossing at the standard platform
-origin's fixed world height. This matters for a tilted tray: translating an arbitrary
-crossing from the tray's old infinite plane changes that plane and can turn the locked
-point into a physical miss. The centered crossing remains valid after horizontal
-player movement. Preserve the raw desired point for reachability classification: a
-point beyond the near-half-court is unreachable even if its clamped boundary point is
-close enough. Clamp only the movement endpoint. The selected point is the candidate
-with the smallest distance from the player that can be covered before contact using
-the configured maximum assist speed. Tie-break by earlier contact time.
+The desired point is retained for honest reachability classification. Only the
+movement endpoint is clamped to the near court. Candidate selection prefers reachable
+points, then the shortest player distance, with earlier contact as the tie-breaker.
+The current single-ball predictor supplies one candidate, but the pure system supports
+multiple candidates.
 
-When the selected point is not reachable, retain the same locked desired point for
-feedback but output the nearest point the player can reach by contact time. The scene
-also locks the corresponding world contact until a terminal lifecycle event. For a
-reachable lock, yaw compensation derives a camera ground target from that fixed world
-contact and the current platform-origin offset; a yaw step is accepted only while the
-derived target remains inside court and reachable at maximum assist speed within the
-current predicted contact time. This is pose compensation around one contact, not
-trajectory retargeting, and eliminates rapid lateral target swapping.
+The world contact and compensated player target are latched once. Full assist then
+moves in a straight, stable path; it no longer recomputes a different destination from
+camera yaw on every frame.
+
+## Target-Aware Return
+
+`createTargetedReceiveVelocity` receives the predicted/actual ball-centre origin, the
+active ground target, gravity, damping, ball radius, and bounded manual angles. It
+chooses a flight time from horizontal distance and solves the damped ballistic
+velocity so the ball centre first reaches ground at `y = ballRadius` over the requested
+target.
+
+Zero manual input lands at target centre. Manual input shifts the landing request by
+up to `0.85 m` in target-relative lateral/depth directions. Invalid numeric or physics
+inputs return `null`, allowing the scene to fall back safely.
 
 ## Integration Rules
 
-- Full assist is active only while its button is enabled and a ball is active.
-- While Full assist is enabled, incoming candidate prediction uses a `1.5 s`
-  look-ahead even if the shorter return-preview horizon is configured. This makes the
-  pre-lock `Ready` state observable before the `0.6 s` preparation threshold.
-- It begins preparation at 0.6 seconds before the locked contact. Slow motion and the
-  return guide are requested by the same preparation phase rather than independent
-  per-feature gates.
-- The current `TrajectoryAssistController` remains responsible for time scaling and
-  guide enablement. It receives an explicit full-assist preparation request so the
-  0.6-second sequence can start independently of the existing tray-radius trigger.
-- While a reachable full assist prepares, the camera tracks the locked incoming
-  contact in yaw and freezes its lock-time pitch rather than allowing free mouse look.
-  The integration compensates the camera ground target for the rotated local platform
-  origin and suppresses a yaw step if the compensated target would cross court bounds
-  or exceed the remaining movement budget. Mouse deltas update only bounded return
-  angles. Unreachable locks keep their bounded movement endpoint without introducing
-  additional camera rotation.
-- Standard pose resets manual platform offsets and uses a neutral roll plus a fixed
-  upward bump pitch. Manual input adds only a smaller bounded delta to this pose.
-- Real collision, floor landing, stop, pointer-lock exit, and target selection end the
-  current receive lifecycle and immediately clear the locked target, return angles,
-  automatic pose, receive feedback, and preparation state. A successful new serve
-  starts a fresh lifecycle.
-- Existing semi-assisted receive remains unchanged when Full assist is off.
+- Full-assist prediction samples are never coarser than `1/60 s`, even if the debug
+  sample interval is increased.
+- Automatic movement begins in both `eligible` and `preparing`; free movement and free
+  look are suppressed while a lock owns movement.
+- Slow motion, arms-up pose, landing guide, and manual micro-adjustment begin only in
+  `preparing`.
+- The collision resolver still must report a real platform hit. A full-assist hit uses
+  the target-aware velocity with correction `1`; a miss receives no fabricated score.
+- Turning full assist off, stopping the ball, entering target selection, floor landing,
+  and successful contact clear the lock, pose, status, and guide lifecycle.
+- Existing semi-assisted receiving remains unchanged while full assist is off.
 
-## UI and Feedback
+## UI Feedback
 
-- The Full assist button follows existing `aria-pressed` and disabled-state patterns.
-- A compact receive status appears near the existing assessment/assist controls while
-  a candidate exists: `Ready` means eligible but not yet locked; `Preparing` is the UI
-  label for a reachable lock with automatic movement/pose active; `Unreachable`
-  overrides that label for an unreachable lock even though its internal preparing
-  behavior still moves toward the bounded endpoint and raises the arms.
-- No ground zone, air ring, or additional receiving-area visualization is added.
+- `Ready`: a candidate is locked and the player is already moving toward it.
+- `Preparing`: the final `0.6 s` preparation window is active.
+- `Unreachable`: the desired point is outside bounds or cannot be covered in time;
+  this label overrides the phase label.
 
-## Verification
+No additional receiving-area marker is rendered. The outgoing landing guide is the
+visible confirmation of the target-aware return.
 
-- Unit-test candidate selection, reachability, tie-breaking, lock stability, clamped
-  unreachable movement target, 0.6-second activation, and every terminal reset.
-- Unit-test standard pose plus bounded manual adjustment composition.
-- Unit-test pure Full assist integration, status, target-compensation, and lifecycle
-  helpers. `SceneApp` WebGL/DOM orchestration is partially verified in the in-app
-  browser rather than claimed as a direct unit test; live pointer movement during
-  preparation preserves contact, while forced-unreachable gameplay and explicit
-  left/right/high/low landing response remain manual follow-ups.
-- Contract-test every fixed serve preset through prediction, centered candidate
-  adaptation, the production standard pose/return target, physical platform contact,
-  and collision resolution.
-- Preserve regression coverage that slow motion/guide are only active in a valid
-  preparation phase, while actual collision and scoring remain unchanged.
-- Manual check with every serve preset, especially Left and Right: the target locks
-  once, player movement is smooth and finite, pose is automatic, default bump works,
-  micro-adjustment changes only return direction, and unreachable feedback is clear.
+## Verification Contract
+
+- Unit tests cover early locking, movement during Ready, lock stability, temporary
+  prediction gaps, reachability, bounded movement, lifecycle resets, and numeric
+  validation.
+- A finite-speed functional test covers a `4 m` move that was impossible in the old
+  `0.6 s`-only window but is reachable from the `1.2 s` Ready window.
+- Return-velocity tests continue the real gravity/damping predictor to ground, assert
+  target-centre accuracy, and verify target-relative manual directions.
+- The six-preset flow contract predicts the incoming serve, centers the platform,
+  resolves the real collision, continues the returned ball to ground, and asserts a
+  legal landing within `0.15 m` of the active target at production prediction and
+  maximum frame-step intervals.
+- In-app browser checks cover Standard, Left, Right, Short, Deep, High, and Random.
+  Every case must register a platform hit and a `100` landing-position component.
 
 ## Non-Goals
 
-- No visible receiving region or auto-run that selects a new trajectory contact after
-  lock; small ground-target changes are limited to reachable camera-yaw compensation.
-- No teleportation, full automatic return aiming, or bypass of actual collision.
-- No changes to training score weights or the collision resolver's assist blend.
+- No teleportation or direct conversion of a predicted contact into a hit.
+- No player-relative serving.
+- No per-frame relocking or camera-driven moving destination.
+- No target-aware auto-aim in semi-assisted/manual receiving.
