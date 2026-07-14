@@ -52,6 +52,10 @@ export interface TunableParams extends CollisionParams {
   surfaceHeight: number;
   serveSpeed: number;
   slowMotionScale: number;
+  fullAssistPullStrength: number;
+  fullAssistMouseSensitivityScale: number;
+  fullAssistResidualErrorScale: number;
+  fullAssistManualCorrectionRange: number;
   trajectoryAssistRadius: number;
   trajectoryTriggerLeadTime: number;
   /** @deprecated Kept until SceneApp switches its prediction horizon in Task 5. */

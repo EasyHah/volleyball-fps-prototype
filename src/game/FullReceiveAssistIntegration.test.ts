@@ -8,6 +8,7 @@ import {
   isFullReceiveCollisionAssistActive,
   isFullReceiveAssistTargetReachable,
   lockFullReceiveContactPoint,
+  moveWithReceiveAssistPull,
   moveTowardReceiveAssistTarget,
   resolveFullReceiveAssistPlayerTarget
 } from './FullReceiveAssistIntegration';
@@ -101,6 +102,48 @@ describe('full receive assist integration helpers', () => {
       deltaSeconds: 1,
       courtBounds: bounds
     })).toEqual({ x: 4, z: 0 });
+  });
+
+  test('nudges toward the receive target with no player input', () => {
+    expect(moveWithReceiveAssistPull({
+      player: { x: 0, z: 0 },
+      movementDirection: { x: 0, z: 0 },
+      target: { x: 4, z: 0 },
+      moveSpeed: 4.4,
+      pullStrength: 0.35,
+      deltaSeconds: 0.5,
+      courtBounds: bounds
+    })).toEqual({ x: 0.77, z: 0 });
+  });
+
+  test('lets opposite player input fully overcome the full-assist pull', () => {
+    const next = moveWithReceiveAssistPull({
+      player: { x: 0, z: 0 },
+      movementDirection: { x: -1, z: 0 },
+      target: { x: 4, z: 0 },
+      moveSpeed: 4.4,
+      pullStrength: 0.35,
+      deltaSeconds: 0.5,
+      courtBounds: bounds
+    });
+
+    expect(next.x).toBeCloseTo(-2.2);
+    expect(next.z).toBeCloseTo(0);
+  });
+
+  test('keeps aligned input inside the normal movement budget', () => {
+    const next = moveWithReceiveAssistPull({
+      player: { x: 0, z: 0 },
+      movementDirection: { x: 1, z: 0 },
+      target: { x: 4, z: 0 },
+      moveSpeed: 4.4,
+      pullStrength: 0.35,
+      deltaSeconds: 0.5,
+      courtBounds: bounds
+    });
+
+    expect(next.x).toBeCloseTo(2.2);
+    expect(next.z).toBeCloseTo(0);
   });
 
   test('recomputes the player target when camera yaw changes the platform origin offset', () => {

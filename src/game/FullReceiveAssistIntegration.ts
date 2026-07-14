@@ -33,6 +33,16 @@ export interface MoveTowardReceiveAssistTargetInput {
   courtBounds: CourtBounds;
 }
 
+export interface MoveWithReceiveAssistPullInput {
+  player: CourtPosition;
+  movementDirection: CourtPosition;
+  target: CourtPosition;
+  moveSpeed: number;
+  pullStrength: number;
+  deltaSeconds: number;
+  courtBounds: CourtBounds;
+}
+
 export type ReceiveAssistStatus = 'Ready' | 'Preparing' | 'Unreachable';
 
 const isFinitePosition = (position: CourtPosition): boolean => (
@@ -56,6 +66,13 @@ const clampToBounds = (position: CourtPosition, bounds: CourtBounds): CourtPosit
   x: Math.min(bounds.maxX, Math.max(bounds.minX, position.x)),
   z: Math.min(bounds.maxZ, Math.max(bounds.minZ, position.z))
 });
+
+const normalizeCourtDirection = (direction: CourtPosition): CourtPosition => {
+  const length = Math.hypot(direction.x, direction.z);
+  return length > Number.EPSILON
+    ? { x: direction.x / length, z: direction.z / length }
+    : { x: 0, z: 0 };
+};
 
 export const getPlatformGroundCaptureExtent = (
   surface: PredictedSurfaceSnapshot,
@@ -244,6 +261,45 @@ export const moveTowardReceiveAssistTarget = (
   return clampToBounds({
     x: input.player.x + deltaX / distance * maximumStep,
     z: input.player.z + deltaZ / distance * maximumStep
+  }, input.courtBounds);
+};
+
+export const moveWithReceiveAssistPull = (
+  input: MoveWithReceiveAssistPullInput
+): CourtPosition => {
+  if (
+    !isFinitePosition(input.player)
+    || !isFinitePosition(input.movementDirection)
+    || !isFinitePosition(input.target)
+    || !isValidBounds(input.courtBounds)
+    || !Number.isFinite(input.moveSpeed)
+    || input.moveSpeed < 0
+    || !Number.isFinite(input.pullStrength)
+    || input.pullStrength < 0
+    || !Number.isFinite(input.deltaSeconds)
+  ) {
+    return { ...input.player };
+  }
+
+  const intent = normalizeCourtDirection(input.movementDirection);
+  const targetDelta = {
+    x: input.target.x - input.player.x,
+    z: input.target.z - input.player.z
+  };
+  const assist = normalizeCourtDirection(targetDelta);
+  const hasIntent = Math.hypot(intent.x, intent.z) > Number.EPSILON;
+  const alignment = hasIntent ? intent.x * assist.x + intent.z * assist.z : 0;
+  const pullScale = hasIntent ? Math.max(0, alignment) * input.pullStrength : input.pullStrength;
+  const blended = normalizeCourtDirection({
+    x: intent.x + assist.x * pullScale,
+    z: intent.z + assist.z * pullScale
+  });
+  const speedScale = hasIntent ? 1 : Math.min(1, input.pullStrength);
+  const step = input.moveSpeed * speedScale * Math.max(0, input.deltaSeconds);
+
+  return clampToBounds({
+    x: input.player.x + blended.x * step,
+    z: input.player.z + blended.z * step
   }, input.courtBounds);
 };
 
