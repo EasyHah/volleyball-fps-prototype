@@ -39,6 +39,10 @@ const isFinitePosition = (position: CourtPosition): boolean => (
   Number.isFinite(position.x) && Number.isFinite(position.z)
 );
 
+const isFiniteVector3 = (value: PredictedVector3): boolean => (
+  Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z)
+);
+
 const isValidBounds = (bounds: CourtBounds): boolean => (
   Number.isFinite(bounds.minX)
   && Number.isFinite(bounds.maxX)
@@ -52,6 +56,30 @@ const clampToBounds = (position: CourtPosition, bounds: CourtBounds): CourtPosit
   x: Math.min(bounds.maxX, Math.max(bounds.minX, position.x)),
   z: Math.min(bounds.maxZ, Math.max(bounds.minZ, position.z))
 });
+
+export const getPlatformGroundCaptureExtent = (
+  surface: PredictedSurfaceSnapshot,
+  ballRadius: number
+): number | null => {
+  if (
+    !isFiniteVector3(surface.origin)
+    || !isFiniteVector3(surface.normal)
+    || !isFiniteVector3(surface.right)
+    || !isFiniteVector3(surface.up)
+    || !Number.isFinite(surface.width)
+    || surface.width <= 0
+    || !Number.isFinite(surface.height)
+    || surface.height <= 0
+    || !Number.isFinite(ballRadius)
+    || ballRadius < 0
+  ) {
+    return null;
+  }
+
+  return Math.hypot(surface.right.x, surface.right.z) * surface.width / 2
+    + Math.hypot(surface.up.x, surface.up.z) * surface.height / 2
+    + ballRadius;
+};
 
 /** Mirrors GravityTrajectoryPredictor's explicit Euler update with velocities for contact prediction. */
 export const createVelocityBearingSamples = (
@@ -148,7 +176,8 @@ export const isFullReceiveAssistTargetReachable = (
   target: CourtPosition,
   timeSeconds: number,
   maximumMoveSpeed: number,
-  courtBounds: CourtBounds
+  courtBounds: CourtBounds,
+  captureExtent = 0
 ): boolean => {
   if (
     !isFinitePosition(player)
@@ -158,6 +187,8 @@ export const isFullReceiveAssistTargetReachable = (
     || timeSeconds < 0
     || !Number.isFinite(maximumMoveSpeed)
     || maximumMoveSpeed < 0
+    || !Number.isFinite(captureExtent)
+    || captureExtent < 0
   ) {
     return false;
   }
@@ -166,7 +197,7 @@ export const isFullReceiveAssistTargetReachable = (
     return false;
   }
   return Math.hypot(target.x - player.x, target.z - player.z)
-    <= maximumMoveSpeed * timeSeconds + Number.EPSILON;
+    <= maximumMoveSpeed * timeSeconds + captureExtent + Number.EPSILON;
 };
 
 export const getFullReceiveAssistPredictionHorizon = (

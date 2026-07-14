@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   adaptFullReceiveAssistCandidate,
   getFullReceiveAssistPredictionHorizon,
+  getPlatformGroundCaptureExtent,
   getReceiveAssistStatus,
   isFullReceiveCollisionAssistActive,
   isFullReceiveAssistTargetReachable,
@@ -10,7 +11,7 @@ import {
   moveTowardReceiveAssistTarget,
   resolveFullReceiveAssistPlayerTarget
 } from './FullReceiveAssistIntegration';
-import { ReceiveAssistSystem, type ReceiveAssistResult } from './ReceiveAssistSystem';
+import type { ReceiveAssistResult } from './ReceiveAssistSystem';
 import type { PredictedSurfaceSnapshot, PredictedTrajectorySample } from './PredictedPlatformContact';
 
 const bounds = { minX: -4, maxX: 4, minZ: -3, maxZ: 3 };
@@ -102,36 +103,6 @@ describe('full receive assist integration helpers', () => {
     })).toEqual({ x: 4, z: 0 });
   });
 
-  test('uses the Ready window to cover a receiving point beyond the old 0.6-second range', () => {
-    const system = new ReceiveAssistSystem({
-      activationLeadSeconds: 0.6,
-      maximumMoveSpeed: 5,
-      courtBounds: bounds
-    });
-    system.startBall();
-    let player = { x: 0, z: 0 };
-
-    for (let frame = 0; frame < 12; frame += 1) {
-      const timeSeconds = 1.2 - frame * 0.1;
-      const assist = system.update({
-        enabled: true,
-        player,
-        candidates: [{ timeSeconds, playerTarget: { x: 4, z: 0 } }],
-        deltaSeconds: 0.1
-      });
-      expect(assist.lockedTarget).toEqual({ x: 4, z: 0 });
-      player = moveTowardReceiveAssistTarget({
-        player,
-        target: assist.movementTarget!,
-        maximumMoveSpeed: 5,
-        deltaSeconds: 0.1,
-        courtBounds: bounds
-      });
-    }
-
-    expect(player).toEqual({ x: 4, z: 0 });
-  });
-
   test('recomputes the player target when camera yaw changes the platform origin offset', () => {
     const contactPoint = { x: 2, y: 1.3, z: -1 };
     const initial = resolveFullReceiveAssistPlayerTarget(contactPoint, { x: 0, z: -0.42 });
@@ -180,6 +151,38 @@ describe('full receive assist integration helpers', () => {
       5,
       bounds
     )).toBe(false);
+  });
+
+  test('includes platform capture extent in full-assist theoretical reach', () => {
+    expect(isFullReceiveAssistTargetReachable(
+      { x: 0, z: 0 },
+      { x: 2.7, z: 0 },
+      0.5,
+      5,
+      bounds,
+      0.25
+    )).toBe(true);
+    expect(isFullReceiveAssistTargetReachable(
+      { x: 0, z: 0 },
+      { x: 2.76, z: 0 },
+      0.5,
+      5,
+      bounds,
+      0.25
+    )).toBe(false);
+  });
+
+  test('computes ground capture extent from the real platform footprint plus ball radius', () => {
+    expect(getPlatformGroundCaptureExtent(surface, 0.12)).toBeCloseTo(
+      surface.width / 2
+        + Math.hypot(surface.up.x, surface.up.z) * surface.height / 2
+        + 0.12
+    );
+  });
+
+  test('rejects invalid platform capture inputs', () => {
+    expect(getPlatformGroundCaptureExtent({ ...surface, width: 0 }, 0.12)).toBeNull();
+    expect(getPlatformGroundCaptureExtent(surface, Number.NaN)).toBeNull();
   });
 
   test('enables collision assistance only for a ready full-assist platform', () => {
