@@ -164,4 +164,44 @@ describe('full receive assist prediction-to-collision contract', () => {
       expect(targetDistance).toBeLessThanOrEqual(passingTrainingConfig.landing.goodScoreDistance);
     }
   );
+
+  test('residual return error is visible and manual adjustment can improve it', () => {
+    const origin = { x: 0, y: 1.35, z: 0 };
+    const target = passingTrainingConfig.defaultTarget;
+    const base = solveAssistedReturnVelocity({
+      origin,
+      target,
+      legalLanding: passingTrainingConfig.legalLanding,
+      goodScoreRadius: passingTrainingConfig.landing.goodScoreDistance,
+      residual: { lateral: 1, depth: 0 },
+      residualErrorScale: 0.65,
+      manualCorrectionRange: 0.85,
+      gravity: GRAVITY,
+      linearDamping: DAMPING,
+      ballRadius: BALL_RADIUS,
+      horizontalAngle: 0,
+      verticalAngle: 0
+    });
+    const corrected = solveAssistedReturnVelocity({
+      origin,
+      target,
+      legalLanding: passingTrainingConfig.legalLanding,
+      goodScoreRadius: passingTrainingConfig.landing.goodScoreDistance,
+      residual: { lateral: 1, depth: 0 },
+      residualErrorScale: 0.65,
+      manualCorrectionRange: 0.85,
+      gravity: GRAVITY,
+      linearDamping: DAMPING,
+      ballRadius: BALL_RADIUS,
+      horizontalAngle: 0.12,
+      verticalAngle: 0
+    });
+
+    expect(base).not.toBeNull();
+    expect(corrected).not.toBeNull();
+    expect(Math.hypot(base!.landing.x - target.x, base!.landing.z - target.z))
+      .toBeGreaterThan(0.35);
+    expect(Math.hypot(corrected!.landing.x - target.x, corrected!.landing.z - target.z))
+      .toBeLessThan(Math.hypot(base!.landing.x - target.x, base!.landing.z - target.z));
+  });
 });
